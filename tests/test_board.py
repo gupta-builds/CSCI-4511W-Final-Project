@@ -5,7 +5,7 @@ import pytest
 from config import BASE_SEED
 from othello.board import (BLACK, EMPTY, SQUARES, WHITE, IllegalMove, Othello, State, apply_move,
                            disc_counts, flips, legal_moves)
-from tests import reference_othello as ref
+from tests.support import reference_othello as ref
 from tests.support.helpers import label_to_square, make_board, random_game
 
 GAME = Othello()

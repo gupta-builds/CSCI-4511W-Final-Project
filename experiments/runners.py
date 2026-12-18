@@ -31,6 +31,7 @@ CHECKPOINT_PATTERN = re.compile(r"it_(\d+)\.pt$")
 
 
 def games_path(out):
+    """Return the path of the games CSV inside an output folder."""
     return Path(out) / "games.csv"
 
 
@@ -39,11 +40,13 @@ def openings_path(out):
 
 
 def latest_checkpoint(run_dir):
+    """Return the checkpoint file with the highest iteration number in a run folder, or None."""
     found = [(int(m.group(1)), p) for p in Path(run_dir).glob("it_*.pt") if (m := CHECKPOINT_PATTERN.search(p.name))]
     return max(found)[1] if found else None
 
 
 def repair_games_csv(path):
+    """Cut a partly written last row off the games CSV and return how many bytes were removed."""
     if not path.exists():
         return 0
     data = path.read_bytes()
@@ -55,6 +58,7 @@ def repair_games_csv(path):
 
 
 def played_keys(path):
+    """Return the (pairing, opening, black) keys of all complete rows in the games CSV."""
     keys = set()
     if not path.exists():
         return keys
@@ -67,15 +71,18 @@ def played_keys(path):
 
 
 def played_count(path, pairings):
+    """Return how many games in the games CSV belong to the given pairings."""
     names = {f"{a}_vs_{b}" for a, b in pairings}
     return sum(1 for key in played_keys(path) if key[0] in names)
 
 
 def round_robin_pairings():
+    """Return every two-agent combination of the labelled agents for a round robin."""
     return list(itertools.combinations(AGENT_LABELS, 2))
 
 
 def learned_pairings():
+    """Return the round robin pairings that include the learned agent."""
     return [pair for pair in round_robin_pairings() if "learned" in pair]
 
 
@@ -89,16 +96,19 @@ def opening_counts(path, pairings):
 
 
 def completed_openings(path, pairings):
+    """Return how many openings have every game played for the given pairings."""
     need = 2 * len(pairings)
     return sum(1 for count in opening_counts(path, pairings).values() if count >= need)
 
 
 def partial_openings(path, pairings):
+    """Return how many openings have some, but not all, games played for the pairings."""
     need = 2 * len(pairings)
     return sum(1 for count in opening_counts(path, pairings).values() if 0 < count < need)
 
 
 def build_agents(checkpoint, c_puct=C_PUCT):
+    """Return the named baseline and learned agents, plus the loaded network."""
     net = load_net(checkpoint, "cpu")
     agents = [RandomAgent(), GreedyAgent(), MctsAgent(), AlphaBetaAgent(disc_difference, "ab_disc"),
               AlphaBetaAgent(square_weights, "ab_square"), AlphaBetaAgent(mobility_corners, "ab_mobility"),
@@ -109,10 +119,12 @@ def build_agents(checkpoint, c_puct=C_PUCT):
 
 
 def e3_value(state):
+    """Return the mobility and corners score for the side to move in a state."""
     return mobility_corners(state, state.to_move)
 
 
 def head_value(net):
+    """Return a state evaluator that reads the value head of the given network."""
     def value(state):
         with torch.inference_mode():
             _, values = net(encode(state).unsqueeze(0))
@@ -121,11 +133,13 @@ def head_value(net):
 
 
 def ablation_pairings(strongest):
+    """Return the four head ablation pairings, each against the learned or strongest agent."""
     return [("value_only", "learned"), ("value_only", strongest), ("policy_only", "learned"),
             ("policy_only", strongest)]
 
 
 def cross_pairings(with_seed2):
+    """Return the cross-inference pairings, with the second-seed pairing only when asked for."""
     return [("cross_e3", "learned")] + ([("cross_seed2", "learned")] if with_seed2 else [])
 
 
@@ -144,6 +158,7 @@ def play_pairings(out, agents, pairings, openings, budget_s, seed, on_game=None,
 
 
 def run_round_robin(out, checkpoint, openings=N_OPENINGS, budget_s=BUDGET_S, on_game=None, stop=None):
+    """Play the round robin between all agents and write the openings file."""
     configure_threads()
     agents, _ = build_agents(checkpoint)
     chosen = opening_list(openings)
@@ -153,10 +168,12 @@ def run_round_robin(out, checkpoint, openings=N_OPENINGS, budget_s=BUDGET_S, on_
 
 def run_ablations(out, checkpoint, strongest=None, games=ABLATION_GAMES, budget_s=BUDGET_S, on_game=None,
                   stop=None):
+    """Play the head ablation matches and return the strongest handcrafted agent used."""
     configure_threads()
     agents, net = build_agents(checkpoint)
     if strongest is None:
         strongest = strongest_handcrafted(read_games(games_path(out)))
+    # Uniform priors leave the search to the value head alone, so this run isolates that head.
     agents["value_only"] = PuctAgent(net, c_puct=C_PUCT, priors="uniform", name="value_only")
     agents["policy_only"] = PuctAgent(net, c_puct=C_PUCT, leaf_value="random_playout", name="policy_only")
     play_pairings(out, agents, ablation_pairings(strongest), opening_list(games // 2), budget_s, ABLATION_SEED,
@@ -166,8 +183,10 @@ def run_ablations(out, checkpoint, strongest=None, games=ABLATION_GAMES, budget_
 
 def run_cross_inference(out, checkpoint, seed2_checkpoint=None, games=CROSS_GAMES, budget_s=BUDGET_S,
                         on_game=None, stop=None):
+    """Play the learned agent against its cross-inference variants, one per value function."""
     configure_threads()
     agents, net = build_agents(checkpoint)
+    # Swapping in another value function keeps the same policy, so the match tests only the value estimate.
     agents["cross_e3"] = PuctAgent(net, c_puct=C_PUCT, value_fn=e3_value, name="cross_e3")
     if seed2_checkpoint is not None:
         second = load_net(seed2_checkpoint, "cpu")
@@ -177,6 +196,7 @@ def run_cross_inference(out, checkpoint, seed2_checkpoint=None, games=CROSS_GAME
 
 
 def main(argv=None):
+    """Parse the command line and run the chosen experiment block."""
     parser = argparse.ArgumentParser()
     parser.add_argument("block", choices=["round_robin", "ablations", "cross_inference"])
     parser.add_argument("--out", type=Path, default=RESULTS_DIR)

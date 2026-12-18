@@ -11,6 +11,7 @@ class SearchTimeout(Exception):
 
 
 class SearchStats:
+    """Counts nodes and leaves in one search and flags a cut by the depth limit or deadline."""
     def __init__(self):
         self.nodes = 0
         self.leaves = 0
@@ -18,6 +19,7 @@ class SearchStats:
 
 
 def alpha_beta_value(game, state, depth, alpha, beta, root_player, evaluate, stats, deadline=None):
+    """Return the alpha-beta minimax value of a state for root_player at the given depth."""
     moves = game.actions(state)
     if not moves or depth == 0:
         stats.leaves += 1
@@ -49,6 +51,7 @@ def alpha_beta_value(game, state, depth, alpha, beta, root_player, evaluate, sta
 
 
 def search_root(game, state, depth, evaluate, stats, deadline=None, first=None):
+    """Return the best root move and its value, searching the given first move before others."""
     root_player = state.to_move
     moves = list(game.actions(state))
     if first in moves:
@@ -66,22 +69,26 @@ def search_root(game, state, depth, evaluate, stats, deadline=None, first=None):
 
 
 class RandomAgent:
+    """Agent that plays a uniformly random legal move."""
     name = "random"
 
     def __init__(self):
         self.last_stats = {}
 
     def choose(self, state, budget_s, rng):
+        """Return a random legal move for the side to move."""
         return rng.choice(legal_moves(state.board, state.to_move))
 
 
 class GreedyAgent:
+    """Agent that picks the move giving the largest disc lead after one move."""
     name = "greedy"
 
     def __init__(self):
         self.last_stats = {}
 
     def choose(self, state, budget_s, rng):
+        """Return the move that leaves the mover with the largest disc lead."""
         player = state.to_move
         best_move = None
         best_score = None
@@ -95,6 +102,7 @@ class GreedyAgent:
 
 
 class AlphaBetaAgent:
+    """Agent that searches with alpha-beta and a given evaluation under a time budget."""
     def __init__(self, evaluate, name, max_depth=None):
         self.evaluate = evaluate
         self.name = name
@@ -102,6 +110,7 @@ class AlphaBetaAgent:
         self.last_stats = {}
 
     def choose(self, state, budget_s, rng):
+        """Return the best move from the deepest search that finished within the time budget."""
         start = time.perf_counter()
         deadline = start + budget_s
         moves = GAME.actions(state)
@@ -112,6 +121,7 @@ class AlphaBetaAgent:
         best = moves[0]
         reached = 0
         depth = 1
+        # Iterative deepening keeps the last finished depth, so a timeout still leaves a move to play.
         while self.max_depth is None or depth <= self.max_depth:
             stats.cut = False
             try:

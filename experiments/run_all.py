@@ -41,10 +41,12 @@ STILL_ACTIVE = 259
 
 
 class ChainStopped(Exception):
+    """Raised when the training and match chain cannot continue and must stop."""
     pass
 
 
 def set_execution_state(flags):
+    """Set Windows execution state flags and return the previous state, or 0 off Windows."""
     if sys.platform != "win32":
         return 0
     function = ctypes.windll.kernel32.SetThreadExecutionState
@@ -54,10 +56,12 @@ def set_execution_state(flags):
 
 
 class SleepGuard:
+    """Context manager that keeps the system awake while the block runs."""
     def __init__(self, setter=set_execution_state):
         self.setter = setter
 
     def __enter__(self):
+        # Keeps Windows awake for the whole chain so a sleep does not interrupt or skew the timed matches.
         self.setter(ES_CONTINUOUS | ES_SYSTEM_REQUIRED)
         return self
 
@@ -77,8 +81,10 @@ def system_times():
 
 
 def cpu_percent(sample=1.0, sleep=time.sleep):
+    """Return the overall CPU busy percentage over a short sample, or None off Windows."""
     if sys.platform != "win32":
         return None
+    # Two counter readings a second apart give the busy share, since the counters only grow.
     first = system_times()
     sleep(sample)
     second = system_times()
@@ -88,6 +94,7 @@ def cpu_percent(sample=1.0, sleep=time.sleep):
 
 
 def pid_alive(pid):
+    """Return True if the process with this pid is still running."""
     if sys.platform != "win32":
         try:
             os.kill(pid, 0)
@@ -120,6 +127,7 @@ def kill_training(pid):
 
 
 def read_pids(path):
+    """Read pids.txt and return a map from run name to its python child pid."""
     pids = {}
     if Path(path).exists():
         for line in Path(path).read_text().splitlines():
@@ -149,6 +157,7 @@ def write_json(path, data):
 
 
 class Driver:
+    """Drive the post-training stages in order, saving progress to status.json."""
     def __init__(self, options, clock=datetime.now, sleep=time.sleep, score_fn=None, alive=pid_alive,
                  kill=kill_training, load=None, live_fn=None):
         self.options = options
@@ -195,10 +204,12 @@ class Driver:
         self.status.update({"games_done": done, "games_planned": planned})
 
     def save(self):
+        """Stamp the status with the current time and write it to status.json."""
         self.status["updated"] = stamp(self.clock())
         write_json(self.status_path, self.status)
 
     def settings(self):
+        """Return the settings dict holding the current match sizes and cut decisions."""
         return self.status["settings"]
 
     def pairings_of(self, stage):
@@ -218,6 +229,7 @@ class Driver:
         return (2 if s["cross_variant_a"] else 1) * s["cross_games"]
 
     def games_done(self, stage):
+        """Return how many games for the stage's pairings are already in the games file."""
         pairings = self.pairings_of(stage)
         return runners.played_count(self.games_path, pairings) if pairings else 0
 
@@ -243,6 +255,7 @@ class Driver:
         self.save()
 
     def check_ladder(self, stage):
+        """Apply cut rungs while the projected end of the stage passes the hard stop."""
         while True:
             end = self.projected_end(stage)
             if end <= self.hard_stop:
@@ -275,6 +288,7 @@ class Driver:
             self.record_rung(0, reason, "variant (a) dropped")
 
     def must_stop_matches(self):
+        """Return True once the clock has reached the hard stop time."""
         return self.clock() >= self.hard_stop
 
     def log_load(self, label):
@@ -285,6 +299,7 @@ class Driver:
             LOG.warning("training processes still alive before %s: %s", label, ", ".join(alive))
 
     def begin(self, stage):
+        """Mark a stage as running, reset its counters, and save the status."""
         self.status.update({"stage": stage, "state": "running", "stage_started": stamp(self.clock()),
                             "games_done": 0, "games_planned": 0, "eta": None, "detail": None})
         LOG.info("stage %s starts", stage)
@@ -296,6 +311,7 @@ class Driver:
         self.save()
 
     def run(self):
+        """Run the unfinished stages in order and return an exit code, or 0 if DONE exists."""
         done_marker = self.state_dir / "DONE"
         if done_marker.exists():
             LOG.info("DONE exists, nothing to do")
@@ -326,6 +342,7 @@ class Driver:
             return 130
 
     def run_stage(self, stage):
+        """Run one stage with retries, and raise ChainStopped after the last failed attempt."""
         for attempt in range(1, RETRIES + 1):
             self.begin(stage)
             try:
@@ -357,6 +374,7 @@ class Driver:
         return marker.exists(), alive, pid
 
     def stage_wait_training(self):
+        """Choose the checkpoints to evaluate, waiting for training to end or reach its stop time."""
         o = self.options
         if o.final_ckpt:
             self.status["checkpoint"] = str(o.final_ckpt)
@@ -412,11 +430,13 @@ class Driver:
         return score(net, make_openings(N_OPENINGS)[:games], self.options.budget, BASE_SEED, C_PUCT), games
 
     def checkpoint_liveness(self, path):
+        """Return the liveness statistics of a checkpoint, using live_fn when one was given."""
         if self.live_fn is not None:
             return self.live_fn(path)
         return liveness(load_net(path, "cpu"))
 
     def stage_g3_check(self):
+        """Score the final checkpoint against random play and stop the chain if it is dead or weak."""
         self.log_load("the G3 check")
         score, games = self.score_checkpoint(self.status["checkpoint"])
         stats = self.checkpoint_liveness(self.status["checkpoint"])
@@ -557,6 +577,7 @@ class Driver:
 
 
 def parse_args(argv=None):
+    """Parse the command line options for the chain driver."""
     parser = argparse.ArgumentParser()
     parser.add_argument("--out", type=Path, default=None)
     parser.add_argument("--smoke", action="store_true")
@@ -571,6 +592,7 @@ def parse_args(argv=None):
 
 
 def main(argv=None):
+    """Set up logging to driver.log and stderr, then run the chain and return its exit code."""
     options = parse_args(argv)
     state_dir = Path(options.out) if options.out else RUNS_DIR
     state_dir.mkdir(parents=True, exist_ok=True)

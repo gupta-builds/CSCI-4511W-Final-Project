@@ -28,15 +28,18 @@ TRAINING_COLUMNS = OLD_TRAINING_COLUMNS + ["value_std", "logit_std"]
 
 
 class DeadNetworkError(RuntimeError):
+    """Raised when a training run stops because the network gives near-constant output."""
     pass
 
 
 def pick_device():
+    """Return cuda when a GPU is available, otherwise cpu."""
     return "cuda" if torch.cuda.is_available() else "cpu"
 
 
 @functools.lru_cache(maxsize=None)
 def probe_planes(count=PROBE_POSITIONS, seed=PROBE_SEED):
+    """Return encoded planes for a fixed set of sampled Othello positions, cached per arguments."""
     rng = random.Random(seed)
     seen, states = set(), []
     while len(states) < count:
@@ -51,6 +54,7 @@ def probe_planes(count=PROBE_POSITIONS, seed=PROBE_SEED):
 
 
 def liveness(net, probe=None):
+    """Return the value and logit spread on probe positions, measured in eval mode."""
     probe = probe_planes() if probe is None else probe
     device = next(net.parameters()).device
     was_training = net.training
@@ -62,10 +66,14 @@ def liveness(net, probe=None):
 
 
 def is_alive(stats, value_floor=LIVE_VALUE_STD, logit_floor=LIVE_LOGIT_STD):
+    """Return True when both spreads reach their floors, so the network is not collapsed."""
+    # A collapsed network gives nearly the same value and logits everywhere, so low spread on fixed
+    # probes flags it.
     return stats["value_std"] >= value_floor and stats["logit_std"] >= logit_floor
 
 
 def split_games(games, share=VALIDATION_SHARE, seed=BASE_SEED):
+    """Split games into training and held-out validation lists with a seeded shuffle."""
     count = max(1, round(len(games) * share)) if len(games) >= 2 else 0
     order = random.Random(seed).sample(range(len(games)), len(games))
     held_out = set(order[:count])
@@ -75,20 +83,24 @@ def split_games(games, share=VALIDATION_SHARE, seed=BASE_SEED):
 
 
 def stack_games(games, device="cpu"):
+    """Concatenate the planes, policy targets and outcomes of games onto a device."""
     return (torch.cat([g["planes"] for g in games]).to(device), torch.cat([g["pi"] for g in games]).to(device),
             torch.cat([g["z"] for g in games]).to(device))
 
 
 def data_loss(net, planes, pi, z):
+    """Return value MSE and legal-move-masked policy cross-entropy for a batch."""
     logits, value = net(planes)
     legal = planes[:, 2].reshape(planes.shape[0], -1) > 0.5
     log_policy = torch.log_softmax(logits.masked_fill(~legal, -1e9), dim=1)
+    # The policy target is a search visit distribution, so cross-entropy against it trains the policy head.
     policy_loss = -(pi * log_policy).sum(dim=1).mean()
     value_loss = ((z - value) ** 2).mean()
     return value_loss, policy_loss
 
 
 def validation_loss(net, planes, pi, z, chunk=1024):
+    """Return the mean combined loss over all positions, computed in chunks in eval mode."""
     was_training = net.training
     net.eval()
     total = 0.0
@@ -102,6 +114,7 @@ def validation_loss(net, planes, pi, z, chunk=1024):
 
 
 def learning_rate(step, total_steps, base, schedule):
+    """Return the learning rate for a step, with tenfold cuts at 50 and 80 percent under step decay."""
     if schedule == "step_decay":
         if step >= 0.8 * total_steps:
             return base * 0.01
@@ -111,6 +124,7 @@ def learning_rate(step, total_steps, base, schedule):
 
 
 class Replay:
+    """Buffer of training positions that keeps only the newest window entries when one is set."""
     def __init__(self, window=None):
         self.window = window
         self.planes = None
@@ -121,6 +135,7 @@ class Replay:
         return 0 if self.planes is None else self.planes.shape[0]
 
     def add(self, planes, pi, z):
+        """Append new positions to the buffer and drop the oldest beyond the window size."""
         if self.planes is None:
             self.planes, self.pi, self.z = planes, pi, z
         else:
@@ -133,16 +148,19 @@ class Replay:
             self.z = self.z[-self.window:]
 
     def sample(self, batch_size, generator):
+        """Return a random batch of planes, policy targets and outcomes, drawn with replacement."""
         index = torch.randint(len(self), (batch_size,), generator=generator).to(self.planes.device)
         return self.planes[index], self.pi[index], self.z[index]
 
 
 def make_optimizer(net, lr, momentum, l2=L2_LAMBDA):
+    """Return SGD with momentum and weight decay of twice the L2 lambda for the network."""
     return torch.optim.SGD(net.parameters(), lr=lr, momentum=momentum, weight_decay=2 * l2)
 
 
 def train_steps(net, optimizer, replay, steps, batch_size, generator, base_lr, schedule, step_offset=0,
                 total_steps=None):
+    """Run training steps on sampled batches and return the mean loss of the steps."""
     total_steps = steps if total_steps is None else total_steps
     net.train()
     running = 0.0
@@ -160,6 +178,7 @@ def train_steps(net, optimizer, replay, steps, batch_size, generator, base_lr, s
 
 
 def save_checkpoint(path, net, iteration):
+    """Save the state dict with its size and iteration to a file, creating folders."""
     path.parent.mkdir(parents=True, exist_ok=True)
     channels = net.stem[0].out_channels
     torch.save({"state_dict": net.state_dict(), "channels": channels, "blocks": len(net.trunk),
@@ -167,6 +186,7 @@ def save_checkpoint(path, net, iteration):
 
 
 def load_net(path, device="cpu"):
+    """Load a checkpoint and return its network in eval mode on the given device."""
     data = torch.load(path, map_location=device)
     net = OthelloNet(data["channels"], data["blocks"])
     net.load_state_dict(data["state_dict"])
@@ -183,6 +203,7 @@ def commit_id():
 
 
 def tree_is_dirty():
+    """Return True when git reports uncommitted changes, or when git cannot be queried."""
     try:
         out = subprocess.run(["git", "status", "--porcelain"], cwd=config.PROJECT_DIR, capture_output=True, text=True,
                              check=True)
@@ -202,6 +223,7 @@ def write_run_info(path, run, device, settings):
 
 
 def migrate_log(path):
+    """Rewrite an old-format training CSV header to the current columns, keeping the rows."""
     if not path.exists() or path.stat().st_size == 0:
         return
     with open(path, newline="") as handle:
@@ -214,6 +236,7 @@ def migrate_log(path):
 
 
 def append_log(path, row):
+    """Append one row to the training CSV, writing the header first if the file is new."""
     path.parent.mkdir(parents=True, exist_ok=True)
     migrate_log(path)
     fresh = not path.exists() or path.stat().st_size == 0
@@ -237,6 +260,7 @@ def run_training(run="run", iterations=ITERATIONS, games=GAMES, steps=STEPS, sim
                  lr=LEARNING_RATE, momentum=MOMENTUM, batch_size=BATCH_SIZE, schedule=SCHEDULE, c_puct=C_PUCT,
                  seed=BASE_SEED, log_path=TRAINING_CSV, run_dir=RUNS_DIR, info_path=RUN_INFO, l2=L2_LAMBDA,
                  budget_s=None, done_path=None, liveness_patience=LIVE_PATIENCE, init_checkpoint=None, workers=1):
+    """Run the training loop, using a self-play worker pool when workers is above one."""
     pool = SelfPlayPool(workers) if workers > 1 else None
     try:
         return train_loop(run, iterations, games, steps, sims, window, lr, momentum, batch_size, schedule, c_puct, seed,
@@ -276,6 +300,8 @@ def train_loop(run, iterations, games, steps, sims, window, lr, momentum, batch_
                 reason = "budget"
                 LOG.info("stopping before iteration %d: the budget of %.0f s would be passed", iteration, budget_s)
                 break
+        # Self-play uses a frozen CPU copy, so training can keep updating the live weights without
+        # changing the games being generated.
         play_net = copy.deepcopy(net).to("cpu").eval()
         if pool is None:
             batch = generate_games(play_net, games, seed + 1000 * iteration, sims, c_puct)
@@ -312,6 +338,7 @@ def train_loop(run, iterations, games, steps, sims, window, lr, momentum, batch_
 
 
 def main():
+    """Parse command-line options and start one training run."""
     parser = argparse.ArgumentParser()
     parser.add_argument("run", nargs="?", default="run")
     parser.add_argument("--seed", type=int, default=BASE_SEED)

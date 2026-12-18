@@ -45,16 +45,19 @@ START_BOARD = _start_board()
 
 
 class IllegalMove(Exception):
+    """Raised when a move flips no discs, so it is not legal for that player."""
     pass
 
 
 @dataclass(frozen=True, slots=True)
 class State:
+    """Immutable position: the 36-square board tuple and the side to move."""
     board: tuple
     to_move: int
 
 
 def flips(board, player, square):
+    """Return the squares a move at square would flip for player, or an empty list."""
     if board[square] != EMPTY:
         return []
     opponent = -player
@@ -91,6 +94,7 @@ def _can_move(board, player, square):
 
 
 def has_move(board, player):
+    """Return True if player has at least one legal move on the board."""
     for square in range(SQUARES):
         if _can_move(board, player, square):
             return True
@@ -98,10 +102,12 @@ def has_move(board, player):
 
 
 def legal_moves(board, player):
+    """Return the sorted list of squares where player can legally move."""
     return [square for square in range(SQUARES) if _can_move(board, player, square)]
 
 
 def apply_move(board, player, square):
+    """Return a new board after player plays square, raising IllegalMove if no discs flip."""
     flipped = flips(board, player, square)
     if not flipped:
         raise IllegalMove(square)
@@ -113,17 +119,21 @@ def apply_move(board, player, square):
 
 
 def disc_counts(board):
+    """Return the (black, white) disc counts for a board."""
     return board.count(BLACK), board.count(WHITE)
 
 
 class Othello(Game):
+    """6x6 Othello game: start position and the rules as methods."""
     def __init__(self):
         self.initial = State(START_BOARD, BLACK)
 
     def actions(self, state):
+        """Return the legal moves for the side to move in state."""
         return legal_moves(state.board, state.to_move)
 
     def result(self, state, move):
+        """Return the state after the move, passing the turn when the opponent has no move."""
         board = apply_move(state.board, state.to_move, move)
         opponent = -state.to_move
         if has_move(board, opponent):
@@ -135,10 +145,12 @@ class Othello(Game):
         return State(board, next_player)
 
     def utility(self, state, player):
+        """Return +1, -1 or 0 for player by disc margin: win, loss or draw."""
         black, white = disc_counts(state.board)
         margin = black - white
         outcome = (margin > 0) - (margin < 0)
         return outcome * player
 
     def terminal_test(self, state):
+        """Return True when neither side has a legal move."""
         return not has_move(state.board, state.to_move) and not has_move(state.board, -state.to_move)

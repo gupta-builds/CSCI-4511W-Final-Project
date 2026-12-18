@@ -50,9 +50,11 @@ def play(grid, player, row, col):
 
 
 def legal_squares(flat, player):
+    """Return the sorted square indices where the player can legally move."""
     return sorted(r * N + c for r, c in legal_set(to_grid(flat), player))
 
 
 def result_board(flat, player, square):
+    """Return the flat board after the player plays the given square."""
     row, col = divmod(square, N)
     return to_flat(play(to_grid(flat), player, row, col))

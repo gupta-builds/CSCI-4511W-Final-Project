@@ -5,6 +5,7 @@ CORNERS = (0, 5, 30, 35)
 
 
 def square_class(square):
+    """Return the region name of a square: corner, c_square, x_square, edge, or interior."""
     row, col = divmod(square, SIZE)
     last = SIZE - 1
     on_row_edge = row in (0, last)
@@ -36,6 +37,7 @@ def is_final(board):
 
 
 def disc_difference(state, player):
+    """Return the disc margin for player scaled by board size, or the result if game over."""
     board = state.board
     if is_final(board):
         return float(final_value(board, player))
@@ -43,6 +45,7 @@ def disc_difference(state, player):
 
 
 def square_weights(state, player):
+    """Return the positional square-weight score for player, or the result if game over."""
     board = state.board
     if is_final(board):
         return float(final_value(board, player))
@@ -53,6 +56,7 @@ def square_weights(state, player):
 
 
 def mobility_corners(state, player):
+    """Return a mobility and corner score for player, or the result if the game is over."""
     board = state.board
     mine = len(legal_moves(board, player))
     theirs = len(legal_moves(board, -player))

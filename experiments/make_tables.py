@@ -13,6 +13,7 @@ MISSING = "n/a"
 
 
 def escape(text):
+    """Return the text with LaTeX special characters escaped by a leading backslash."""
     for char in ("&", "%", "$", "#", "_", "{", "}"):
         text = text.replace(char, "\\" + char)
     return text
@@ -23,6 +24,7 @@ def number(value, digits=2):
 
 
 def cell(result, games=False):
+    """Return a LaTeX cell with the score, its interval and optionally the game count."""
     if result is None or result["openings"] == 0:
         return MISSING
     lines = [number(result["score"]), "\\scriptsize (" + number(result["low"]) + ", " + number(result["high"]) + ")"]
@@ -32,6 +34,7 @@ def cell(result, games=False):
 
 
 def tabular(columns, header, body, scale=False):
+    """Build a LaTeX tabular from a header and rows, optionally scaled to the line width."""
     lines = ["\\begin{tabular}{" + columns + "}", "\\hline", " & ".join(header) + " \\\\", "\\hline"]
     lines += [" & ".join(row) + " \\\\" for row in body]
     lines += ["\\hline", "\\end{tabular}"]
@@ -42,6 +45,7 @@ def tabular(columns, header, body, scale=False):
 
 
 def round_robin_table(rows):
+    """Build the round-robin table of pairing scores between every pair of agents."""
     names = list(AGENT_LABELS)
     header = ["Compared agent"] + [escape(AGENT_LABELS[name]) for name in names]
     body = []
@@ -54,6 +58,7 @@ def round_robin_table(rows):
 
 
 def ablation_table(rows):
+    """Build the ablation table of variant scores against the learned and handcrafted agents."""
     strongest = strongest_handcrafted(rows)
     variants = [("learned", "Learned (both heads)"), ("value_only", LABELS["value_only"]),
                 ("policy_only", LABELS["policy_only"])]
@@ -66,6 +71,7 @@ def ablation_table(rows):
 
 
 def cross_inference_table(rows):
+    """Build the table of scores for swapped leaf values from other networks."""
     variants = [("cross_e3", "E3 value"), ("cross_seed2", "Second-seed value head")]
     body = []
     for name, label in variants:
@@ -78,6 +84,7 @@ def cross_inference_table(rows):
 
 
 def elo_table(elo_rows):
+    """Build the Elo table sorted by rating, with each agent's rating and 95 percent interval."""
     ordered = sorted(elo_rows, key=lambda r: -float(r["elo"]))
     body = [[escape(AGENT_LABELS.get(r["agent"], r["agent"])), f"{float(r['elo']):.0f}",
              f"({float(r['ci_low']):.0f}, {float(r['ci_high']):.0f})"] for r in ordered]
@@ -85,6 +92,7 @@ def elo_table(elo_rows):
 
 
 def timing_table(timing_rows):
+    """Build the timing table of simulations per second and move times for each device."""
     header = ["Device", "Threads", "Budget (s)", "Simulations per second", "Mean simulations per move",
               "Opening simulations per move", "Fewest simulations in a move", "Mean move time (s)"]
     body = [[escape(r["device"]), r["torch_threads"], r["budget_s"], f"{float(r['sims_per_second']):.0f}",
@@ -94,11 +102,13 @@ def timing_table(timing_rows):
 
 
 def read_csv(path):
+    """Return the rows of a CSV file as a list of dictionaries keyed by the header."""
     with open(path, newline="") as handle:
         return list(csv.DictReader(handle))
 
 
 def make_tables(results_dir=RESULTS_DIR, timing_csv=TIMING_CSV, report_dir=REPORT_DIR):
+    """Write the five LaTeX tables into the report tables folder and return their names."""
     games = read_games(Path(results_dir) / "games.csv")
     tables = {"round_robin": round_robin_table(games), "ablations": ablation_table(games),
               "cross_inference": cross_inference_table(games),
@@ -112,6 +122,7 @@ def make_tables(results_dir=RESULTS_DIR, timing_csv=TIMING_CSV, report_dir=REPOR
 
 
 def main(argv=None):
+    """Parse command line paths, write the LaTeX tables, and print each file written."""
     parser = argparse.ArgumentParser()
     parser.add_argument("--results", type=Path, default=RESULTS_DIR)
     parser.add_argument("--timing", type=Path, default=TIMING_CSV)

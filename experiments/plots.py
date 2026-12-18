@@ -19,6 +19,7 @@ ORANGE = "#f47230"
 
 
 def read_csv(path):
+    """Return the rows of a CSV file as a list of dictionaries keyed by the header."""
     with open(path, newline="") as handle:
         return list(csv.DictReader(handle))
 
@@ -34,6 +35,7 @@ def style(axis):
 
 
 def training_curves(log_csv, run, path):
+    """Plot training and validation loss for one run and save it as a figure file."""
     rows = [r for r in read_csv(log_csv) if r["run"] == run]
     if not rows:
         raise ValueError(f"no rows for run {run} in {log_csv}")
@@ -58,9 +60,11 @@ def training_curves(log_csv, run, path):
 
 
 def elo_chart(elo_csv, path):
+    """Draw horizontal Elo bars with bootstrap interval whiskers and save the figure."""
     rows = sorted(read_csv(elo_csv), key=lambda r: float(r["elo"]))
     labels = [AGENT_LABELS.get(r["agent"], r["agent"]) for r in rows]
     elo = [float(r["elo"]) for r in rows]
+    # Error bars take distances from the point estimate, so each interval bound is converted to an offset.
     lower = [max(0.0, e - float(r["ci_low"])) for e, r in zip(elo, rows)]
     upper = [max(0.0, float(r["ci_high"]) - e) for e, r in zip(elo, rows)]
     figure, axis = plt.subplots(figsize=(5.5, 3.2))
@@ -85,6 +89,7 @@ def elo_chart(elo_csv, path):
 
 
 def make_figures(results_dir=RESULTS_DIR, training_csv=TRAINING_CSV, run="v2", report_dir=REPORT_DIR):
+    """Write the loss and Elo figures, adding the first run's loss when its log exists."""
     folder = Path(report_dir) / "figures"
     training_curves(training_csv, run, folder / "training_loss.pdf")
     elo_chart(Path(results_dir) / "elo.csv", folder / "elo.pdf")
@@ -97,6 +102,7 @@ def make_figures(results_dir=RESULTS_DIR, training_csv=TRAINING_CSV, run="v2", r
 
 
 def main(argv=None):
+    """Parse command line paths and run, write the figures, and print each file written."""
     parser = argparse.ArgumentParser()
     parser.add_argument("--results", type=Path, default=RESULTS_DIR)
     parser.add_argument("--training-log", type=Path, default=TRAINING_CSV)

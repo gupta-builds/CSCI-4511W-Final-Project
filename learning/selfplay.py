@@ -21,7 +21,9 @@ def visit_policy(root):
     return target
 
 
+# Sampling by visit count early gives varied openings, and the strongest move is played later.
 def pick_move(root, placements, rng):
+    """Sample a move by visit count early in the game, else take the most visited move."""
     if placements < TEMPERATURE_PLIES:
         moves = list(root.children)
         weights = [root.children[m].visits for m in moves]
@@ -29,7 +31,9 @@ def pick_move(root, placements, rng):
     return max(root.children.values(), key=lambda child: (child.visits, -child.move)).move
 
 
+# Root noise adds exploration so self-play games do not all follow the same opening lines.
 def play_game(net, seed=BASE_SEED, sims=SIMS, c_puct=C_PUCT, noise=(DIRICHLET_ALPHA, DIRICHLET_FRACTION)):
+    """Play one self-play game and return its planes, visit-count targets, outcomes and moves."""
     rng = random.Random(seed)
     agent = PuctAgent(net, c_puct=c_puct, max_sims=sims)
     state = GAME.initial
@@ -50,11 +54,13 @@ def play_game(net, seed=BASE_SEED, sims=SIMS, c_puct=C_PUCT, noise=(DIRICHLET_AL
 
 
 def generate_games(net, games, seed=BASE_SEED, sims=SIMS, c_puct=C_PUCT, noise=(DIRICHLET_ALPHA, DIRICHLET_FRACTION)):
+    """Play the given number of self-play games in this process and return their records."""
     configure_threads()
     return [play_game(net, seed + index, sims, c_puct, noise) for index in range(games)]
 
 
 def play_chunk(job):
+    """Rebuild the network from a job tuple and play its games, for use in pool workers."""
     weights, channels, blocks, seeds, sims, c_puct, noise = job
     configure_threads()
     net = OthelloNet(channels, blocks)
@@ -64,7 +70,9 @@ def play_chunk(job):
 
 
 class SelfPlayPool:
-    # Inference at batch size 1 is fastest on one CPU thread, so extra processes add throughput where a GPU would not.
+    """Process pool that plays self-play games in parallel, one worker process per slot."""
+    # Inference at batch size 1 is fastest on one CPU thread, so extra processes add throughput where a
+    # GPU would not.
     def __init__(self, workers):
         self.workers = workers
         for name in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
@@ -73,6 +81,8 @@ class SelfPlayPool:
 
     def generate(self, net, games, seed=BASE_SEED, sims=SIMS, c_puct=C_PUCT,
                  noise=(DIRICHLET_ALPHA, DIRICHLET_FRACTION)):
+        """Play games across the pool with the current weights and return all game records."""
+        # Weights are copied to CPU tensors so spawned workers can load them without a GPU context.
         weights = {key: value.detach().cpu() for key, value in net.state_dict().items()}
         channels, blocks = net.stem[0].out_channels, len(net.trunk)
         size = max(1, math.ceil(games / (4 * self.workers)))
@@ -82,6 +92,7 @@ class SelfPlayPool:
         return [game for part in self.pool.map(play_chunk, jobs, chunksize=1) for game in part]
 
     def close(self):
+        """Close the pool and wait for its worker processes to exit."""
         self.pool.close()
         self.pool.join()
 

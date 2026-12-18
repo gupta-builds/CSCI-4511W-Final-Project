@@ -17,7 +17,10 @@ GAME_COLUMNS = ["pairing", "opening_id", "black", "white", "winner", "black_disc
 
 
 def make_openings(n=N_OPENINGS, seed=BASE_SEED, placements=OPENING_PLACEMENTS):
+    """Return n distinct random opening sequences of legal placements as tuples."""
     rng = random.Random(seed)
+    # Random legal placements give each pairing varied starting positions, so results are not tied to
+    # one fixed line.
     openings = []
     seen = set()
     while len(openings) < n:
@@ -41,6 +44,7 @@ def make_openings(n=N_OPENINGS, seed=BASE_SEED, placements=OPENING_PLACEMENTS):
 
 
 def save_openings(openings, path=OPENINGS_CSV):
+    """Write the openings to a CSV file with one row per opening."""
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "w", newline="") as handle:
         writer = csv.writer(handle)
@@ -50,6 +54,9 @@ def save_openings(openings, path=OPENINGS_CSV):
 
 
 def timed_choose(agent, state, budget_s, rng):
+    """Time one agent move with garbage collection paused; return the square and seconds."""
+    # Garbage collection is paused during the timed call so a collector pause cannot count against the
+    # agent's clock.
     gc.collect()
     gc.disable()
     try:
@@ -62,6 +69,7 @@ def timed_choose(agent, state, budget_s, rng):
 
 
 def play_match(agent_a, agent_b, opening, a_color, budget_s, seed):
+    """Play one timed game from an opening and return its result, move log and overruns."""
     rng = random.Random(seed)
     state = GAME.initial
     forfeits = 0
@@ -129,6 +137,7 @@ def game_row(result, pairing, opening_id):
 
 
 def append_row(path, row):
+    """Append one game row to a CSV file, writing the header if the file is new."""
     path.parent.mkdir(parents=True, exist_ok=True)
     fresh = not path.exists() or path.stat().st_size == 0
     with open(path, "a", newline="") as handle:
@@ -145,6 +154,7 @@ def game_seed(opening_id, pair_index, color_index, base_seed=BASE_SEED):
 
 def run_block(agents, pairings, openings, budget_s, path=GAMES_CSV, base_seed=BASE_SEED, on_game=None, skip=None,
               stop=None):
+    """Play each pairing on each opening in both colours and append every game to the CSV."""
     configure_threads()
     for opening_id, opening in enumerate(openings):
         if stop is not None and stop():

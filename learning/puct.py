@@ -15,6 +15,7 @@ GAME = Othello()
 
 
 class PuctNode:
+    """Search-tree node for one position, holding visit counts, win totals and child nodes."""
     __slots__ = ("state", "parent", "move", "mover", "prior", "visits", "wins", "children", "child_visits")
 
     def __init__(self, state, parent=None, move=None, mover=None, prior=0.0):
@@ -30,6 +31,7 @@ class PuctNode:
 
 
 class PuctAgent:
+    """Search agent that picks Othello moves with PUCT tree search."""
     name = "learned"
 
     def __init__(self, net, c_puct=C_PUCT, max_sims=MAX_SIMS, priors="network", leaf_value="network",
@@ -53,6 +55,7 @@ class PuctAgent:
         return self.priors == "network" or (self.leaf_value == "network" and self.value_fn is None)
 
     def evaluate(self, state, moves):
+        """Return masked move priors and a network value for a state, None where unused."""
         policy = None
         value = None
         if self.net is not None and self.needs_network():
@@ -66,6 +69,7 @@ class PuctAgent:
         return policy, value
 
     def expand(self, node, rng):
+        """Add child nodes for legal moves, or score a finished game, and return the leaf value."""
         state = node.state
         moves = legal_moves(state.board, state.to_move)
         if not moves:
@@ -88,6 +92,8 @@ class PuctAgent:
         best_key = None
         for child in node.children.values():
             q = child.wins / child.visits if child.visits else 0.0
+            # The prior-weighted bonus steers search toward moves the network rates highly, and
+            # it shrinks as a move gains visits.
             key = (q + scale * child.prior / (1 + child.visits), child.prior, -child.move)
             if best_key is None or key > best_key:
                 best_key = key
@@ -110,11 +116,14 @@ class PuctAgent:
         self.backup(node, self.expand(node, rng))
 
     def search(self, state, rng, budget_s=None, max_sims=None, noise=None):
+        """Run PUCT simulations from a state, with optional root noise, and return the root node."""
         root = PuctNode(state)
         self.evals = 0
         self.expand(root, rng)
         if noise is not None:
             alpha, fraction = noise
+            # Root noise forces some exploration at the root so repeated searches from one
+            # position do not always pick the same move.
             draw = np.random.default_rng(rng.randrange(2 ** 32)).dirichlet([alpha] * len(root.children))
             for child, share in zip(root.children.values(), draw):
                 child.prior = (1 - fraction) * child.prior + fraction * float(share)
@@ -133,12 +142,14 @@ class PuctAgent:
         return root
 
     def choose(self, state, budget_s, rng):
+        """Return the move with the most visits after a time-limited search from a state."""
         root = self.search(state, rng, budget_s=budget_s)
         best = max(root.children.values(), key=lambda child: (child.visits, -child.move))
         return best.move
 
 
 def sample_positions(count, seed=BASE_SEED):
+    """Return up to count positions taken from random games played from the opening."""
     rng = random.Random(seed)
     positions = []
     while len(positions) < count:
@@ -153,6 +164,7 @@ def sample_positions(count, seed=BASE_SEED):
 
 
 def time_simulations(net, budget_s=BUDGET_S, positions=40, seed=BASE_SEED, c_puct=C_PUCT, opening_positions=10):
+    """Time PUCT search over sampled positions and return speed and simulation statistics."""
     agent = PuctAgent(net, c_puct=c_puct)
     rng = random.Random(seed)
     states = sample_positions(positions, seed)
@@ -177,6 +189,7 @@ def time_simulations(net, budget_s=BUDGET_S, positions=40, seed=BASE_SEED, c_puc
 
 def measure_timing(path=TIMING_CSV, budget_s=BUDGET_S, positions=40, seed=BASE_SEED, channels=CHANNELS,
                    blocks=BLOCKS):
+    """Time the network on each device setup, write the rows to a CSV, and return them."""
     default_threads = torch.get_num_threads()
     setups = [("cpu", default_threads), ("cpu", 1)]
     if torch.cuda.is_available():

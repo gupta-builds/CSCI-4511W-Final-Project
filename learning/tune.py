@@ -31,6 +31,7 @@ TUNING_COLUMNS = ["momentum", "learning_rate", "schedule", "batch_size", "steps"
 
 
 def build_dataset(games=TUNE_GAMES, sims=TUNE_SIMS, seed=BASE_SEED, cache=None, net=None):
+    """Return self-play games from the cache if present, else generate and cache them."""
     if cache is not None and cache.exists():
         return torch.load(cache)
     configure_threads()
@@ -44,12 +45,14 @@ def build_dataset(games=TUNE_GAMES, sims=TUNE_SIMS, seed=BASE_SEED, cache=None, 
 
 
 def prepare(data, device, seed=BASE_SEED):
+    """Split self-play games into training and validation sets stacked on the device."""
     train_games, validation_games = split_games(data, VALIDATION_SHARE, seed)
     return stack_games(train_games, device), stack_games(validation_games, device)
 
 
 def run_trial(train, validation, momentum, lr, schedule, batch_size, steps=TUNE_STEPS, seed=BASE_SEED,
               l2=L2_LAMBDA):
+    """Train a fresh network with one setting and return its metrics as a dict."""
     device = train[0].device
     torch.backends.cudnn.deterministic = True
     torch.backends.cudnn.benchmark = False
@@ -73,6 +76,7 @@ def run_trial(train, validation, momentum, lr, schedule, batch_size, steps=TUNE_
 
 
 def migrate(path):
+    """Rewrite the tuning CSV header to the current column names when it differs."""
     if not path.exists():
         return
     lines = path.read_text().replace("\r\n", "\n").split("\n")
@@ -83,6 +87,7 @@ def migrate(path):
 
 
 def append_row(path, row):
+    """Append one trial row to the tuning CSV, writing a header if the file is new."""
     path.parent.mkdir(parents=True, exist_ok=True)
     fresh = not path.exists() or path.stat().st_size == 0
     with open(path, "a", newline="") as handle:
@@ -93,6 +98,7 @@ def append_row(path, row):
 
 
 def read_rows(path=TUNING_CSV, kind=None):
+    """Read tuning CSV rows of one kind, or all kinds, with numeric fields parsed."""
     with open(path, newline="") as handle:
         rows = list(csv.DictReader(handle))
     typed = []
@@ -109,14 +115,18 @@ def read_rows(path=TUNING_CSV, kind=None):
 
 
 def finite(rows):
+    """Return the rows whose validation loss is not NaN and whose network is alive."""
+    # A collapsed network can post a good loss, so rows marked not alive are dropped before ranking.
     return [r for r in rows if r["validation_loss"] == r["validation_loss"] and r.get("alive", True)]
 
 
 def rank(rows):
+    """Return finite rows sorted best first by loss, then higher momentum and lower rate."""
     return sorted(finite(rows), key=lambda r: (round(r["validation_loss"], 6), -r["momentum"], r["learning_rate"]))
 
 
 def pick_winner(rows):
+    """Return the best finite row by validation loss, momentum and learning rate."""
     return rank(rows)[0]
 
 
@@ -133,6 +143,7 @@ def run_round(train, validation, momenta, rates, batches, schedules, steps=TUNE_
 
 def run_grid(train, validation, path=TUNING_CSV, momenta=TUNE_MOMENTUM, rates=TUNE_RATES, batches=TUNE_BATCHES,
              steps=TUNE_STEPS, seed=BASE_SEED, decay_arms=3):
+    """Restart the tuning CSV, run the first grid, then retry its top settings with step decay."""
     configure_threads()
     if path.exists():
         path.unlink()
@@ -147,6 +158,7 @@ def run_grid(train, validation, path=TUNING_CSV, momenta=TUNE_MOMENTUM, rates=TU
 
 
 def distinct(rows, count):
+    """Return up to count best-ranked rows with unique momentum, rate, schedule and batch size."""
     seen, kept = set(), []
     for row in rank(rows):
         key = (row["momentum"], row["learning_rate"], row["schedule"], row["batch_size"])
@@ -169,6 +181,7 @@ def confirm(train, validation, candidates, path=TUNING_CSV, steps=CONFIRM_STEPS,
 
 
 def run_grid2(train, validation, path=TUNING_CSV, seed=BASE_SEED, kind="grid2"):
+    """Run the second grid, confirm its top settings, and return rows, winner and runner-up."""
     configure_threads()
     rows = run_round(train, validation, TUNE_MOMENTUM, TUNE_RATES, TUNE_BATCHES, ("constant",), TUNE_STEPS, path,
                      seed, kind)
@@ -190,6 +203,7 @@ def setting_key(row):
 
 
 def fallback_runner_up(rows, confirmed, winner):
+    """Return the best full-length row that is neither the winner nor a dead setting, or None."""
     dead = {setting_key(r) for r in confirmed if not r.get("alive", True)}
     for row in distinct([r for r in rows if r["steps"] == TUNE_STEPS], len(rows)):
         if setting_key(row) != setting_key(winner) and setting_key(row) not in dead:
@@ -202,6 +216,7 @@ def edge_status(row, rates, batches):
 
 
 def choose_optimizer(train, validation, candidates, path=TUNING_CSV, seed=BASE_SEED):
+    """Confirm candidates, widen the grid if the winner sits on an edge, and return the choice."""
     confirmed = confirm(train, validation, candidates, path, seed=seed)
     fallback = not finite(confirmed)
     winner = rank(candidates)[0] if fallback else pick_winner(confirmed)
@@ -226,6 +241,7 @@ def choose_optimizer(train, validation, candidates, path=TUNING_CSV, seed=BASE_S
 
 
 def refine(train, validation, path=TUNING_CSV, seed=BASE_SEED):
+    """Run the second round and choose the optimizer from both rounds of rows."""
     configure_threads()
     round_one = read_rows(path, "grid")
     round_two = run_round(train, validation, ROUND2_MOMENTUM, ROUND2_RATES, ROUND2_BATCHES, ROUND2_SCHEDULES,
@@ -241,6 +257,7 @@ def resume(train, validation, path=TUNING_CSV, seed=BASE_SEED):
 
 def run_lambda(train, validation, winner, path=TUNING_CSV, lams=LAMBDAS, steps=CONFIRM_STEPS, seed=BASE_SEED,
                kind="lambda"):
+    """Train one network per L2 weight and return the best finite row with all rows."""
     rows = []
     for lam in lams:
         row = run_trial(train, validation, winner["momentum"], winner["learning_rate"], winner["schedule"],
@@ -253,6 +270,7 @@ def run_lambda(train, validation, winner, path=TUNING_CSV, lams=LAMBDAS, steps=C
 
 
 def score_against_random(net, openings, budget_s, seed, c_puct=C_PUCT):
+    """Return the mean score of the learned network against Random over the openings."""
     agent = PuctAgent(net, c_puct=c_puct)
     opponent = RandomAgent()
     configure_threads()
@@ -283,6 +301,7 @@ def pilot_trial(settings, c_puct, sims, lam, path=TUNING_CSV, budget_s=0.1, seed
                         log_path=RUNS_DIR / "tune_pilots_log.csv", info_path=RUNS_DIR / "tune_pilots_info.json",
                         liveness_patience=None, workers=WORKERS)
     net = load_net(RUNS_DIR / name / f"it_{settings['iterations']}.pt", "cpu")
+    # Loss alone does not show playing strength, so each pilot network plays fixed openings against Random.
     score = score_against_random(net, make_openings(PILOT_GAMES, PILOT_SEED), budget_s, PILOT_SEED, c_puct)
     row = {"momentum": settings["momentum"], "learning_rate": settings["learning_rate"],
            "schedule": settings["schedule"], "batch_size": settings["batch_size"],
@@ -296,6 +315,7 @@ def pilot_trial(settings, c_puct, sims, lam, path=TUNING_CSV, budget_s=0.1, seed
 
 
 def choose_value(rows, reference, key):
+    """Return the value with the best qualifying pilot score, or the reference if none."""
     base = next(r for r in rows if r[key] == reference)
     qualified = [r for r in rows if r[key] != reference and r.get("alive", True)
                  and r["pilot_score"] >= base["pilot_score"] + QUALIFY_MARGIN - 1e-9]
@@ -334,6 +354,7 @@ def run_veto(candidate, init_checkpoint, name, path=TUNING_CSV, iterations=3, ga
 
 
 def choose_after_veto(winner, runner_up, winner_alive, runner_alive):
+    """Return the winner if it is alive, else the runner-up if alive, else None."""
     if winner_alive:
         return winner
     return runner_up if runner_up is not None and runner_alive else None
@@ -404,6 +425,7 @@ def retune(stage, state_path=RUNS_DIR / "tune2.json", pilot_checkpoint=RUNS_DIR 
 
 
 def main(stage="round1"):
+    """Run one tuning stage from the command line, or retune it when --retune is passed."""
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     if stage in ("grid2", "runner_up", "veto", "lambda", "pilots") and "--retune" in sys.argv:
         retune(stage)

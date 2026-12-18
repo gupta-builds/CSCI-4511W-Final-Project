@@ -70,10 +70,12 @@ class SleepGuard:
 
 
 class FileTime(ctypes.Structure):
+    """Windows FILETIME structure holding the low and high 32 bits."""
     _fields_ = [("low", ctypes.c_uint32), ("high", ctypes.c_uint32)]
 
 
 def system_times():
+    """Return the idle, kernel and user times of the machine as integers."""
     idle, kernel, user = FileTime(), FileTime(), FileTime()
     ctypes.windll.kernel32.GetSystemTimes(ctypes.byref(idle), ctypes.byref(kernel), ctypes.byref(user))
     return [(t.high << 32) | t.low for t in (idle, kernel, user)]
@@ -115,6 +117,7 @@ def pid_alive(pid):
 
 
 def kill_training(pid):
+    """Stop a training process by pid, but only if its command line is the training module."""
     probe = subprocess.run(["powershell", "-NoProfile", "-Command",
                             f"(Get-CimInstance Win32_Process -Filter 'ProcessId={pid}').CommandLine"],
                            capture_output=True, text=True)
@@ -137,14 +140,17 @@ def read_pids(path):
 
 
 def parse_time(text):
+    """Parse an ISO time string."""
     return datetime.fromisoformat(text)
 
 
 def stamp(moment):
+    """Format a time as year-month-day hour:minute:second."""
     return moment.strftime("%Y-%m-%d %H:%M:%S")
 
 
 def write_json(path, data):
+    """Write JSON through a temporary file and replace the target, retrying on a Windows lock."""
     temp = Path(str(path) + ".tmp")
     temp.write_text(json.dumps(data, indent=2))
     for attempt in range(5):
@@ -180,6 +186,7 @@ class Driver:
         self.games_path = runners.games_path(self.results_dir)
 
     def fresh_status(self):
+        """Return the status dict for a chain that has not started."""
         smoke = self.options.smoke
         return {"stage": None, "state": "starting", "started": stamp(self.clock()), "restarts": 0, "finished": {},
                 "stage_started": None, "games_done": 0, "games_planned": 0, "eta": None, "chain_eta": None,
@@ -191,6 +198,7 @@ class Driver:
                              "cross_variant_a": True, "round_robin_cut": False}}
 
     def load_status(self):
+        """Load status.json and count a restart, or start a fresh status."""
         if self.status_path.exists():
             data = json.loads(self.status_path.read_text())
             data["restarts"] += 1
@@ -199,6 +207,7 @@ class Driver:
         return self.fresh_status()
 
     def note_progress(self, stage, done, planned):
+        """Record the games done and planned for a stage."""
         self.status.setdefault("progress", {})[stage] = {"done": done, "planned": planned}
         self.status.update({"games_done": done, "games_planned": planned})
 
@@ -212,6 +221,7 @@ class Driver:
         return self.status["settings"]
 
     def pairings_of(self, stage):
+        """Return the pairings that a stage plays."""
         if stage == "round_robin":
             return runners.round_robin_pairings()
         if stage == "ablations":
@@ -220,6 +230,7 @@ class Driver:
         return runners.cross_pairings(self.settings()["cross_variant_a"] and bool(self.status["seed2_checkpoint"]))
 
     def planned_games(self, stage):
+        """Return how many games a stage plays under the current settings."""
         s = self.settings()
         if stage == "round_robin":
             return 2 * len(runners.round_robin_pairings()) * s["round_robin_openings"]
@@ -233,20 +244,24 @@ class Driver:
         return runners.played_count(self.games_path, pairings) if pairings else 0
 
     def rate(self, stage):
+        """Return the measured seconds per game of a stage, or the planned estimate."""
         return self.status["rates"].get(stage) or PLAN_SECONDS[stage]
 
     def games_left(self, stage):
+        """Return how many games of a stage remain to be played."""
         if stage == "round_robin" and self.settings()["round_robin_cut"]:
             return 0
         return max(0, self.planned_games(stage) - self.games_done(stage))
 
     def projected_end(self, from_stage):
+        """Return the time the chain would end if it ran the remaining stages from this one."""
         seconds = POST_SECONDS
         for stage in MATCH_STAGES[MATCH_STAGES.index(from_stage):]:
             seconds += self.games_left(stage) * self.rate(stage)
         return self.clock() + timedelta(seconds=seconds)
 
     def record_rung(self, index, reason, effect):
+        """Append a cut-ladder rung to the status and save it."""
         entry = {"rung": index + 1, "name": RUNGS[index], "at": stamp(self.clock()), "reason": reason,
                  "effect": effect}
         self.status["rungs"].append(entry)
@@ -269,6 +284,7 @@ class Driver:
             self.apply_rung(index, stage, f"projected end {stamp(end)} passes {stamp(self.hard_stop)}")
 
     def apply_rung(self, index, stage, reason):
+        """Apply one cut-ladder rung to the settings."""
         s = self.settings()
         if index == 0:
             effect = "variant (a) dropped" if s["cross_variant_a"] else "variant (a) was already out"
@@ -282,6 +298,7 @@ class Driver:
         self.record_rung(index, reason, effect)
 
     def drop_variant_a(self, reason):
+        """Switch off cross-inference variant (a) and record the rung once."""
         self.settings()["cross_variant_a"] = False
         if not any(r["name"] == RUNGS[0] for r in self.status["rungs"]):
             self.record_rung(0, reason, "variant (a) dropped")
@@ -291,6 +308,7 @@ class Driver:
         return self.clock() >= self.hard_stop
 
     def log_load(self, label):
+        """Log the machine load and any training process still alive before a stage."""
         percent = self.load()
         LOG.info("cpu load before %s: %s", label, "unknown" if percent is None else f"{percent:.0f} percent")
         alive = [run for run, pid in read_pids(self.runs_dir / "pids.txt").items() if self.alive(pid)]
@@ -305,6 +323,7 @@ class Driver:
         self.save()
 
     def finish(self, stage):
+        """Record the finish time of a stage and save the status."""
         self.status["finished"][stage] = stamp(self.clock())
         LOG.info("stage %s finished", stage)
         self.save()
@@ -361,12 +380,14 @@ class Driver:
                 self.sleep(RETRY_WAIT_SECONDS)
 
     def recently_active(self, run):
+        """Return True when a run's files changed within the activity window."""
         folder = self.runs_dir / run
         files = [folder / "train.err"] + list(folder.glob("it_*.pt"))
         times = [f.stat().st_mtime for f in files if f.exists()]
         return bool(times) and self.clock().timestamp() - max(times) < ACTIVITY_SECONDS
 
     def training_state(self, run):
+        """Return whether a run has a done marker, whether it is alive, and its pid."""
         marker = self.runs_dir / run / "done.json"
         pid = read_pids(self.runs_dir / "pids.txt").get(run)
         alive = bool(pid and self.alive(pid)) or (not marker.exists() and self.recently_active(run))
@@ -420,6 +441,7 @@ class Driver:
                  checkpoint, second)
 
     def score_checkpoint(self, path):
+        """Play the checkpoint against Random and return its score and the number of games."""
         score = self.score_fn
         if score is None:
             from learning.tune import score_against_random as score
@@ -467,6 +489,7 @@ class Driver:
             self.save()
 
     def match_progress(self, stage, start_total, started_at):
+        """Return the progress counters and the per-game callback that updates the status and the ladder."""
         state = {"total": start_total, "new": 0}
         per_opening = max(1, len(self.pairings_of(stage)) * 2)
 
@@ -487,6 +510,7 @@ class Driver:
         return state, on_game
 
     def stage_round_robin(self):
+        """Play the round robin, resuming from the games already in the CSV."""
         self.check_ladder("round_robin")
         runners.repair_games_csv(self.games_path)
         pairings = runners.round_robin_pairings()
@@ -515,6 +539,7 @@ class Driver:
         self.save()
 
     def stage_stats(self):
+        """Fit the Elo ratings, pick the strongest hand-crafted agent and test the success criterion."""
         limit = self.settings()["round_robin_openings"]
         rows = [r for r in read_games(self.games_path) if r["black"] in AGENTS and r["white"] in AGENTS
                 and int(r["opening_id"]) < limit]
@@ -530,6 +555,7 @@ class Driver:
         self.save()
 
     def stage_matches(self, stage, runner):
+        """Run an ablation or cross-inference block with progress, ladder checks and resume."""
         if not self.status["strongest"] and stage == "ablations":
             rows = [r for r in read_games(self.games_path) if r["black"] in AGENTS and r["white"] in AGENTS]
             self.status["strongest"] = strongest_handcrafted(rows)
@@ -552,6 +578,7 @@ class Driver:
         self.save()
 
     def stage_ablations(self):
+        """Play the head ablation matches."""
         def runner(on_game, stop):
             runners.run_ablations(self.results_dir, self.status["checkpoint"], self.status["strongest"],
                                   self.settings()["ablation_games"], self.options.budget, on_game, stop)
@@ -559,6 +586,7 @@ class Driver:
         self.stage_matches("ablations", runner)
 
     def stage_cross_inference(self):
+        """Play the cross-inference matches."""
         def runner(on_game, stop):
             second = self.status["seed2_checkpoint"] if self.settings()["cross_variant_a"] else None
             runners.run_cross_inference(self.results_dir, self.status["checkpoint"], second,
@@ -567,10 +595,12 @@ class Driver:
         self.stage_matches("cross_inference", runner)
 
     def stage_make_tables(self):
+        """Write the LaTeX tables from the result files."""
         written = make_tables.make_tables(self.results_dir, TIMING_CSV, self.report_dir)
         LOG.info("tables written: %s", ", ".join(written))
 
     def stage_plots(self):
+        """Write the figures from the result files."""
         written = plots.make_figures(self.results_dir, TRAINING_CSV, self.options.train_run, self.report_dir)
         LOG.info("figures written: %s", ", ".join(written))
 

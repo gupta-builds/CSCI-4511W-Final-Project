@@ -36,6 +36,7 @@ def games_path(out):
 
 
 def openings_path(out):
+    """Return the path of the openings CSV inside an output folder."""
     return Path(out) / "openings.csv"
 
 
@@ -87,6 +88,7 @@ def learned_pairings():
 
 
 def opening_counts(path, pairings):
+    """Return, for each opening, how many games of the pairings it already has."""
     names = {f"{a}_vs_{b}" for a, b in pairings}
     counts = {}
     for key in played_keys(path):
@@ -144,10 +146,12 @@ def cross_pairings(with_seed2):
 
 
 def opening_list(count):
+    """Return the first count of the fixed openings."""
     return make_openings(N_OPENINGS)[:count]
 
 
 def play_pairings(out, agents, pairings, openings, budget_s, seed, on_game=None, stop=None):
+    """Repair the games CSV, then play the pairings and skip the games already in it."""
     path = games_path(out)
     dropped = repair_games_csv(path)
     if dropped:

@@ -25,6 +25,7 @@ def read_csv(path):
 
 
 def style(axis):
+    """Apply the shared axis look: light spines, ticks and a grid behind the data."""
     for side in ("top", "right"):
         axis.spines[side].set_visible(False)
     for side in ("left", "bottom"):

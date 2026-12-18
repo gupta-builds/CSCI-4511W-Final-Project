@@ -20,6 +20,7 @@ def escape(text):
 
 
 def number(value, digits=2):
+    """Return a number with fixed digits, or the missing marker for None and NaN."""
     return MISSING if value is None or math.isnan(value) else f"{value:.{digits}f}"
 
 

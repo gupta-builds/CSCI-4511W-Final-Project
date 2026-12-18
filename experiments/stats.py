@@ -22,6 +22,7 @@ def read_games(path):
 
 
 def game_score(row, agent):
+    """Return 1, 0.5 or 0 for the agent in one game row."""
     if row["winner"] == "draw":
         return 0.5
     return 1.0 if row["winner"] == agent else 0.0
@@ -57,6 +58,7 @@ def pairing_score(rows, agent_a, agent_b):
 
 
 def tally(rows, agents):
+    """Return the win and game count matrices between all agents, with a draw as half a win."""
     index = {name: i for i, name in enumerate(agents)}
     wins = np.zeros((len(agents), len(agents)))
     games = np.zeros((len(agents), len(agents)))
@@ -74,6 +76,7 @@ def tally(rows, agents):
 # The ratings have no closed form, so they are fitted by iteration. A tiny pseudo-count of draws keeps an
 # agent with a perfect record from getting an infinite rating.
 def fit_strengths(wins, games, anchor, pseudo=PSEUDO_GAMES, iterations=20000, tolerance=1e-12, start=None):
+    """Fit Bradley-Terry strengths by iteration and return their logs, anchored at one agent."""
     size = len(wins)
     off_diagonal = 1.0 - np.eye(size)
     wins = wins + 0.5 * pseudo * off_diagonal
@@ -92,6 +95,7 @@ def fit_strengths(wins, games, anchor, pseudo=PSEUDO_GAMES, iterations=20000, to
 
 
 def to_elo(theta):
+    """Convert a log strength to the Elo scale."""
     return 400.0 * theta / math.log(10.0)
 
 

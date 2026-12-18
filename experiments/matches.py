@@ -117,11 +117,13 @@ def play_match(agent_a, agent_b, opening, a_color, budget_s, seed):
 
 
 def _mean(values):
+    """Return the mean of the values that are not None, or an empty string when none remain."""
     values = [v for v in values if v is not None]
     return sum(values) / len(values) if values else ""
 
 
 def game_row(result, pairing, opening_id):
+    """Turn one match result into a row of the games CSV."""
     moves = result["moves"]
     times = [m["time"] for m in moves]
     return {"pairing": pairing, "opening_id": opening_id, "black": result["black"], "white": result["white"],
@@ -149,6 +151,7 @@ def append_row(path, row):
 
 
 def game_seed(opening_id, pair_index, color_index, base_seed=BASE_SEED):
+    """Return the seed of one game from its opening, pairing and color index."""
     return base_seed + 10000 * opening_id + 10 * pair_index + color_index
 
 

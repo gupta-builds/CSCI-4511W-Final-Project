@@ -328,3 +328,27 @@ def test_the_hard_stop_ends_the_matches_at_an_opening_boundary_and_the_chain_sti
     assert len(rows) == 6 and {r["opening_id"] for r in rows} == {"0"}
     saved = json.loads((tmp_path / "out" / "status.json").read_text())
     assert saved["settings"]["round_robin_openings"] == 1 and saved["state"] == "complete"
+
+
+def test_a_run_with_no_pid_but_fresh_output_is_still_treated_as_training(tmp_path):
+    import os
+    clock = Clock()
+    driver = make_driver(tmp_path, clock=clock, alive=lambda pid: False)
+    for run in ("final", "seed2"):
+        (driver.runs_dir / run).mkdir()
+        (driver.runs_dir / run / "it_1.pt").write_bytes(b"x")
+        (driver.runs_dir / run / "train.err").write_text("log")
+        os.utime(driver.runs_dir / run / "train.err", (clock().timestamp() - 60,) * 2)
+        os.utime(driver.runs_dir / run / "it_1.pt", (clock().timestamp() - 60,) * 2)
+    ticks = []
+
+    def sleep(seconds):
+        ticks.append(seconds)
+        clock.sleep(seconds)
+        if len(ticks) == 2:
+            for run in ("final", "seed2"):
+                (driver.runs_dir / run / "done.json").write_text("{}")
+
+    driver.sleep = sleep
+    driver.stage_wait_training()
+    assert len(ticks) == 2

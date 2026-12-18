@@ -27,6 +27,7 @@ PLAN_SECONDS = {"round_robin": 3.2, "ablations": 3.3, "cross_inference": 3.6}
 POST_SECONDS = 600
 POLL_SECONDS = 30
 SEED2_GRACE_SECONDS = 900
+ACTIVITY_SECONDS = 1800
 RETRIES = 3
 RETRY_WAIT_SECONDS = 60
 MIN_GAMES_FOR_RATE = 20
@@ -342,10 +343,17 @@ class Driver:
                     raise ChainStopped(f"stage {stage} failed {RETRIES} times: {self.status['last_error']}")
                 self.sleep(RETRY_WAIT_SECONDS)
 
+    def recently_active(self, run):
+        folder = self.runs_dir / run
+        files = [folder / "train.err"] + list(folder.glob("it_*.pt"))
+        times = [f.stat().st_mtime for f in files if f.exists()]
+        return bool(times) and self.clock().timestamp() - max(times) < ACTIVITY_SECONDS
+
     def training_state(self, run):
         marker = self.runs_dir / run / "done.json"
         pid = read_pids(self.runs_dir / "pids.txt").get(run)
-        return marker.exists(), bool(pid and self.alive(pid)), pid
+        alive = bool(pid and self.alive(pid)) or (not marker.exists() and self.recently_active(run))
+        return marker.exists(), alive, pid
 
     def stage_wait_training(self):
         o = self.options

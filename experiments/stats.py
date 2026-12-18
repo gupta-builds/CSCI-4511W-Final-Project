@@ -66,6 +66,8 @@ def tally(rows, agents):
     return wins, games
 
 
+# The ratings have no closed form, so they are fitted by iteration. A tiny pseudo-count of draws keeps an
+# agent with a perfect record from getting an infinite rating.
 def fit_strengths(wins, games, anchor, pseudo=PSEUDO_GAMES, iterations=20000, tolerance=1e-12, start=None):
     size = len(wins)
     off_diagonal = 1.0 - np.eye(size)
@@ -94,6 +96,8 @@ def elo_ratings(rows, agents=AGENTS, anchor=ANCHOR):
     return dict(zip(agents, to_elo(theta).tolist()))
 
 
+# Whole openings are resampled, so both colours of an opening stay together and the interval
+# reflects the spread between openings.
 def bootstrap_elo(rows, agents=AGENTS, anchor=ANCHOR, resamples=RESAMPLES, seed=BASE_SEED):
     agents = list(agents)
     anchor_index = agents.index(anchor)

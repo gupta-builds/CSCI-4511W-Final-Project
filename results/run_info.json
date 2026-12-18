@@ -1,21 +1,25 @@
 {
-  "run": "pilot",
-  "commit": "3c212981b064fd34f65c87d10a2959a0d515d8e5",
+  "run": "final",
+  "commit": "0fdbfcd82a15648358f78c999e80fbd3bb2aecf6",
+  "dirty": false,
   "python": "3.12.14",
   "torch": "2.14.1+cu130",
   "device": "cuda",
   "base_seed": 4511,
   "settings": {
-    "iterations": 4,
-    "games": 10,
-    "steps": 50,
+    "iterations": 25,
+    "games": 420,
+    "steps": 314,
     "sims": 100,
-    "window": 20000,
-    "learning_rate": 0.2,
-    "momentum": 0.95,
+    "window": 107324,
+    "learning_rate": 0.8,
+    "momentum": 0.9,
     "batch_size": 128,
     "schedule": "step_decay",
-    "c_puct": 3.0
+    "c_puct": 5.0,
+    "l2": 1e-05,
+    "seed": 4511,
+    "budget_s": 16200.0
   },
   "constants": {
     "BASE_SEED": 4511,
@@ -24,7 +28,7 @@
     "OVERRUN_TOLERANCE": 0.1,
     "N_OPENINGS": 100,
     "OPENING_PLACEMENTS": 4,
-    "C_PUCT": 3.0,
+    "C_PUCT": 5.0,
     "CHANNELS": 32,
     "BLOCKS": 2,
     "MAX_SIMS": 10000,
@@ -34,15 +38,15 @@
     "TEMPERATURE_PLIES": 8,
     "VALIDATION_SHARE": 0.1,
     "TORCH_THREADS": 1,
-    "LEARNING_RATE": 0.2,
-    "MOMENTUM": 0.95,
+    "LEARNING_RATE": 0.8,
+    "MOMENTUM": 0.9,
     "BATCH_SIZE": 128,
     "SCHEDULE": "step_decay",
-    "L2_LAMBDA": 0.0001,
-    "WINDOW": 20000,
-    "ITERATIONS": 4,
-    "GAMES": 10,
-    "STEPS": 50,
+    "L2_LAMBDA": 1e-05,
+    "WINDOW": 107324,
+    "ITERATIONS": 25,
+    "GAMES": 420,
+    "STEPS": 314,
     "TUNE_GAMES": 100,
     "TUNE_SIMS": 50,
     "TUNE_STEPS": 300,
@@ -65,6 +69,47 @@
       256,
       512
     ],
+    "CONFIRM_STEPS": 1200,
+    "ROUND2_MOMENTUM": [
+      0.9,
+      0.95,
+      0.99
+    ],
+    "ROUND2_RATES": [
+      0.5,
+      0.3,
+      0.2
+    ],
+    "ROUND2_BATCHES": [
+      64,
+      128
+    ],
+    "ROUND2_SCHEDULES": [
+      "constant",
+      "step_decay"
+    ],
+    "LAMBDAS": [
+      0.0,
+      1e-05,
+      0.0001,
+      0.001
+    ],
+    "PILOT_C_PUCT": [
+      1.0,
+      2.0,
+      3.0,
+      5.0
+    ],
+    "PILOT_SIMS": [
+      50,
+      200
+    ],
+    "PILOT_GAMES": 20,
+    "PILOT_ITERATIONS": 4,
+    "PILOT_SELFPLAY": 10,
+    "PILOT_STEPS": 50,
+    "PILOT_SEED": 4512,
+    "QUALIFY_MARGIN": 0.1,
     "E3_MOBILITY_WEIGHT": 0.5,
     "E3_CORNER_WEIGHT": 0.5
   }

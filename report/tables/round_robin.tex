@@ -1,0 +1,15 @@
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{lccccccc}
+\hline
+Compared agent & Random & Greedy & MCTS (plain) & AB-disc (E1) & AB-square (E2) & AB-mobility (E3) & Learned \\
+\hline
+Random & - & \shortstack{0.37\\\scriptsize (0.31, 0.44)} & \shortstack{0.00\\\scriptsize (0.00, 0.00)} & \shortstack{0.04\\\scriptsize (0.01, 0.06)} & \shortstack{0.01\\\scriptsize (-0.00, 0.01)} & \shortstack{0.01\\\scriptsize (-0.00, 0.01)} & \shortstack{0.12\\\scriptsize (0.08, 0.15)} \\
+Greedy & \shortstack{0.63\\\scriptsize (0.56, 0.69)} & - & \shortstack{0.00\\\scriptsize (0.00, 0.00)} & \shortstack{0.01\\\scriptsize (-0.00, 0.03)} & \shortstack{0.01\\\scriptsize (-0.00, 0.02)} & \shortstack{0.02\\\scriptsize (0.00, 0.04)} & \shortstack{0.27\\\scriptsize (0.22, 0.33)} \\
+MCTS (plain) & \shortstack{1.00\\\scriptsize (1.00, 1.00)} & \shortstack{1.00\\\scriptsize (1.00, 1.00)} & - & \shortstack{0.84\\\scriptsize (0.79, 0.89)} & \shortstack{0.43\\\scriptsize (0.36, 0.50)} & \shortstack{0.27\\\scriptsize (0.22, 0.32)} & \shortstack{0.98\\\scriptsize (0.97, 1.00)} \\
+AB-disc (E1) & \shortstack{0.96\\\scriptsize (0.94, 0.99)} & \shortstack{0.98\\\scriptsize (0.97, 1.00)} & \shortstack{0.16\\\scriptsize (0.11, 0.21)} & - & \shortstack{0.21\\\scriptsize (0.15, 0.26)} & \shortstack{0.11\\\scriptsize (0.07, 0.15)} & \shortstack{0.87\\\scriptsize (0.83, 0.91)} \\
+AB-square (E2) & \shortstack{0.99\\\scriptsize (0.99, 1.00)} & \shortstack{0.99\\\scriptsize (0.98, 1.00)} & \shortstack{0.57\\\scriptsize (0.50, 0.64)} & \shortstack{0.79\\\scriptsize (0.74, 0.85)} & - & \shortstack{0.26\\\scriptsize (0.21, 0.31)} & \shortstack{0.99\\\scriptsize (0.97, 1.00)} \\
+AB-mobility (E3) & \shortstack{0.99\\\scriptsize (0.99, 1.00)} & \shortstack{0.98\\\scriptsize (0.96, 1.00)} & \shortstack{0.73\\\scriptsize (0.68, 0.78)} & \shortstack{0.89\\\scriptsize (0.85, 0.93)} & \shortstack{0.74\\\scriptsize (0.69, 0.79)} & - & \shortstack{1.00\\\scriptsize (1.00, 1.00)} \\
+Learned & \shortstack{0.89\\\scriptsize (0.85, 0.92)} & \shortstack{0.73\\\scriptsize (0.67, 0.78)} & \shortstack{0.01\\\scriptsize (-0.00, 0.03)} & \shortstack{0.13\\\scriptsize (0.09, 0.17)} & \shortstack{0.01\\\scriptsize (-0.00, 0.03)} & \shortstack{0.00\\\scriptsize (0.00, 0.00)} & - \\
+\hline
+\end{tabular}
+}

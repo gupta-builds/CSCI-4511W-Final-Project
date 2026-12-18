@@ -1,0 +1,4 @@
+device,device_name,torch_threads,channels,blocks,batch_size,budget_s,moves,sims_per_second,evals_per_second,mean_sims_per_move,opening_sims_per_move,min_sims_per_move,mean_move_time,torch_version
+cpu,cpu,24,32,2,1,0.1,40,11720.1,817.1,1160.7,76.8,52,0.099,2.14.1+cu130
+cpu,cpu,1,32,2,1,0.1,40,15578.0,1902.9,1482.2,177.4,116,0.0951,2.14.1+cu130
+cuda,NVIDIA GeForce RTX 5070 Ti Laptop GPU,24,32,2,1,0.1,40,11470.8,667.6,1120.2,74.6,62,0.0977,2.14.1+cu130

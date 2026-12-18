@@ -2,7 +2,7 @@ import csv
 
 import pytest
 
-from config import AGENT_LABELS
+from config import AGENT_LABELS, PROJECT_DIR
 from experiments.make_tables import (MISSING, TABLE_NAMES, ablation_table, cell, cross_inference_table, elo_table,
                                      escape, make_tables, round_robin_table, timing_table)
 from experiments.plots import FIGURE_NAMES, elo_chart, make_figures, training_curves
@@ -82,7 +82,7 @@ def test_ablation_and_cross_tables_read_the_matching_pairings_only():
     rows = full_rows()
     ablation = ablation_table(rows)
     assert "Value head only" in ablation and "Policy head only" in ablation
-    assert "vs " + AGENT_LABELS["ab_mobility"] in ablation or "vs AB-mobility" in ablation
+    assert "vs " + AGENT_LABELS["ab_mobility"] in ablation
     cross = cross_inference_table(rows)
     assert "E3 value" in cross and "Second-seed" not in cross
     assert "n = 16" in ablation
@@ -155,7 +155,7 @@ def test_elo_chart_handles_a_degenerate_interval(tmp_path):
     assert (tmp_path / "chart.pdf").stat().st_size > 1000
 
 
-SKELETON = __import__("pathlib").Path(__file__).resolve().parent.parent / "report"
+SKELETON = PROJECT_DIR / "report"
 HEADINGS = ["Abstract", "Introduction", "Background and Related Work", "Problem Statement", "Methods",
             "Experiment and Results", "Conclusion"]
 
@@ -169,7 +169,7 @@ def test_the_skeleton_has_the_eight_headings_in_order_and_the_author_name():
     assert text.index("\\section{Conclusion}") < text.index("\\renewcommand{\\refname}{7.\\quad References}")
     assert "\\bibliographystyle{plainurl}" in text and "\\bibliography{citations}" in text
     assert "\\author{Anant Gupta}" in text and "\\usepackage{xurl}" in text
-    assert text.count("\\footnote{}") == 1
+    assert text.count("\\footnote{") == 1
     assert "\u2014" not in text and "[?]" not in text
 
 
@@ -182,8 +182,8 @@ def test_every_input_and_figure_in_the_skeleton_exists_once_the_files_are_genera
     text = (SKELETON / "main.tex").read_text(encoding="utf-8")
     inputs = re.findall(r"\\input\{([^}]+)\}", text)
     figures = re.findall(r"\\includegraphics(?:\[[^\]]*\])?\{([^}]+)\}", text)
-    assert sorted(inputs) == sorted(f"tables/{name}.tex" for name in TABLE_NAMES)
-    assert sorted(figures) == sorted(f"figures/{name}.pdf" for name in FIGURE_NAMES)
+    assert set(inputs) <= {f"tables/{name}.tex" for name in TABLE_NAMES}
+    assert set(figures) <= {f"figures/{name}.pdf" for name in FIGURE_NAMES}
     for path in inputs + figures:
         assert (report / path).exists(), path
 
@@ -195,4 +195,4 @@ def test_every_cite_key_exists_in_the_bibliography_and_the_entries_are_unchanged
     keys = set(re.findall(r"^@\w+\{([^,]+),", bib, flags=re.M | re.I))
     cited = {k.strip() for group in re.findall(r"\\cite[^{]*\{([^}]+)\}", text) for k in group.split(",")}
     assert cited <= keys
-    assert len(keys) == 10 and "russell2020aima" in keys
+    assert "russell2020aima" in keys

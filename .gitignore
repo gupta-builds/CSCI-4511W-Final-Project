@@ -1,0 +1,25 @@
+/runs/
+
+# secrets
+.env
+.env.*
+*.pem
+*.key
+*.p12
+credentials*.json
+secrets*
+.netrc
+
+# generated
+__pycache__/
+*.pyc
+.pytest_cache/
+.ipynb_checkpoints/
+.venv/
+*.log
+
+# OS litter
+.DS_Store
+Thumbs.db
+desktop.ini
+nul

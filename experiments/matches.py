@@ -143,14 +143,20 @@ def game_seed(opening_id, pair_index, color_index, base_seed=BASE_SEED):
     return base_seed + 10000 * opening_id + 10 * pair_index + color_index
 
 
-def run_block(agents, pairings, openings, budget_s, path=GAMES_CSV, base_seed=BASE_SEED, on_game=None):
+def run_block(agents, pairings, openings, budget_s, path=GAMES_CSV, base_seed=BASE_SEED, on_game=None, skip=None,
+              stop=None):
     configure_threads()
     for opening_id, opening in enumerate(openings):
+        if stop is not None and stop():
+            return
         for pair_index, (name_a, name_b) in enumerate(pairings):
             for color_index, a_color in enumerate((BLACK, WHITE)):
+                pairing = f"{name_a}_vs_{name_b}"
+                if skip is not None and (pairing, opening_id, name_a if a_color == BLACK else name_b) in skip:
+                    continue
                 seed = game_seed(opening_id, pair_index, color_index, base_seed)
                 result = play_match(agents[name_a], agents[name_b], opening, a_color, budget_s, seed)
-                row = game_row(result, f"{name_a}_vs_{name_b}", opening_id)
+                row = game_row(result, pairing, opening_id)
                 append_row(path, row)
                 if on_game is not None:
                     on_game(row, result)

@@ -12,6 +12,7 @@ DIRECTIONS = ((-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 
 
 
 def _build_rays():
+    """Return, for each square, its rays of two or more squares in each direction."""
     rays = []
     for square in range(SQUARES):
         row, col = divmod(square, SIZE)
@@ -33,6 +34,7 @@ RAYS = _build_rays()
 
 
 def _start_board():
+    """Return the standard start board with the four centre discs."""
     board = [EMPTY] * SQUARES
     board[14] = WHITE
     board[21] = WHITE
@@ -77,6 +79,7 @@ def flips(board, player, square):
 
 
 def _can_move(board, player, square):
+    """Return True if player has a flipping move at the square."""
     if board[square] != EMPTY:
         return False
     opponent = -player

@@ -7,7 +7,7 @@ GAME = Othello()
 
 
 class SearchTimeout(Exception):
-    pass
+    """Raised inside the search when the time deadline passes."""
 
 
 class SearchStats:

@@ -27,6 +27,7 @@ def encode(state):
 
 # The skip connection lets the trunk stay trainable with depth by adding each block input back.
 class ResidualBlock(nn.Module):
+    """Two 3x3 conv layers with batch norm and a skip connection."""
     def __init__(self, channels):
         super().__init__()
         self.conv1 = nn.Conv2d(channels, channels, 3, padding=1)

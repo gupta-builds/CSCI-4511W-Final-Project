@@ -14,6 +14,7 @@ GAME = Othello()
 
 
 def visit_policy(root):
+    """Return the visit fractions of the root children as a 36-entry target vector."""
     target = torch.zeros(SQUARES)
     total = sum(child.visits for child in root.children.values())
     for move, child in root.children.items():

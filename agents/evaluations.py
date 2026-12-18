@@ -28,11 +28,13 @@ WEIGHT_TOTAL = sum(abs(w) for w in SQUARE_WEIGHTS)
 
 
 def final_value(board, player):
+    """Return +1, 0 or -1 for player from the final disc margin."""
     margin = board.count(BLACK) - board.count(WHITE)
     return ((margin > 0) - (margin < 0)) * player
 
 
 def is_final(board):
+    """Return True when neither side has a legal move."""
     return not has_move(board, BLACK) and not has_move(board, WHITE)
 
 

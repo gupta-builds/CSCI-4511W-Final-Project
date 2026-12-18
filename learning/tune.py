@@ -132,6 +132,7 @@ def pick_winner(rows):
 
 def run_round(train, validation, momenta, rates, batches, schedules, steps=TUNE_STEPS, path=TUNING_CSV,
               seed=BASE_SEED, kind="grid"):
+    """Run one trial per setting in the product of the given values and append each row to the CSV."""
     rows = []
     for momentum, lr, batch_size, schedule in itertools.product(momenta, rates, batches, schedules):
         row = run_trial(train, validation, momentum, lr, schedule, batch_size, steps, seed)
@@ -170,6 +171,7 @@ def distinct(rows, count):
 
 def confirm(train, validation, candidates, path=TUNING_CSV, steps=CONFIRM_STEPS, seed=BASE_SEED, count=3,
             kind="grid"):
+    """Re-run the best distinct settings for more steps and append each row."""
     confirmed = []
     for best in distinct(candidates, count):
         row = run_trial(train, validation, best["momentum"], best["learning_rate"], best["schedule"],
@@ -199,6 +201,7 @@ def run_grid2(train, validation, path=TUNING_CSV, seed=BASE_SEED, kind="grid2"):
 
 
 def setting_key(row):
+    """Return the tuple that identifies one optimizer setting."""
     return (row["momentum"], row["learning_rate"], row["schedule"], row["batch_size"])
 
 
@@ -212,6 +215,7 @@ def fallback_runner_up(rows, confirmed, winner):
 
 
 def edge_status(row, rates, batches):
+    """Report whether the winner sits at the largest rate or the smallest batch of the grid."""
     return {"largest_rate": row["learning_rate"] == max(rates), "smallest_batch": row["batch_size"] == min(batches)}
 
 
@@ -250,6 +254,7 @@ def refine(train, validation, path=TUNING_CSV, seed=BASE_SEED):
 
 
 def resume(train, validation, path=TUNING_CSV, seed=BASE_SEED):
+    """Choose the optimizer from the first-round rows already in the CSV."""
     configure_threads()
     candidates = [r for r in read_rows(path, "grid") if r["steps"] == TUNE_STEPS]
     return choose_optimizer(train, validation, candidates, path, seed)
@@ -292,6 +297,7 @@ def score_against_random(net, openings, budget_s, seed, c_puct=C_PUCT):
 
 
 def pilot_trial(settings, c_puct, sims, lam, path=TUNING_CSV, budget_s=0.1, seed=BASE_SEED):
+    """Train a short pilot run with one c_puct and sims setting and score it against Random."""
     started = time.perf_counter()
     name = f"tune_c{c_puct}_s{sims}"
     rows = run_training(run=name, iterations=settings["iterations"], games=settings["games"],
@@ -326,6 +332,7 @@ def choose_value(rows, reference, key):
 
 
 def run_pilots(settings, lam, reference_c=3.0, reference_sims=100, path=TUNING_CSV):
+    """Pick c_puct and then sims from pilot runs, keeping the reference unless a setting qualifies."""
     rows = [pilot_trial(settings, c, reference_sims, lam, path) for c in PILOT_C_PUCT]
     c_puct = choose_value(rows, reference_c, "c_puct")
     base = next(r for r in rows if r["c_puct"] == c_puct)
@@ -336,6 +343,7 @@ def run_pilots(settings, lam, reference_c=3.0, reference_sims=100, path=TUNING_C
 
 def run_veto(candidate, init_checkpoint, name, path=TUNING_CSV, iterations=3, games=40, steps=STEPS,
              sims=100, c_puct=3.0, seed=BASE_SEED, l2=L2_LAMBDA):
+    """Continue the live pilot network with one candidate setting and record whether it stays alive."""
     started = time.perf_counter()
     rows = run_training(run=name, iterations=iterations, games=games, steps=steps, sims=sims,
                         lr=candidate["learning_rate"], momentum=candidate["momentum"],
@@ -361,19 +369,23 @@ def choose_after_veto(winner, runner_up, winner_alive, runner_alive):
 
 
 def load_state(path):
+    """Read the retune state file, or an empty dict when it does not exist."""
     return json.loads(path.read_text()) if path.exists() else {}
 
 
 def save_state(path, state):
+    """Write the retune state to its JSON file."""
     path.write_text(json.dumps(state, indent=2))
 
 
 def clean(row):
+    """Keep only the fields of a trial row that the retune state stores."""
     return {k: v for k, v in row.items() if k in ("momentum", "learning_rate", "schedule", "batch_size", "steps",
                                                     "validation_loss", "value_std", "logit_std", "alive", "lam")}
 
 
 def retune(stage, state_path=RUNS_DIR / "tune2.json", pilot_checkpoint=RUNS_DIR / "pilot" / "it_4.pt"):
+    """Run one stage of the second tuning pass on live networks and save its state."""
     state = load_state(state_path)
     migrate(TUNING_CSV)
     if stage == "grid2":

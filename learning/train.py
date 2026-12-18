@@ -193,6 +193,7 @@ def load_net(path, device="cpu"):
 
 
 def commit_id():
+    """Return the current git commit hash, or unknown when git cannot be queried."""
     try:
         out = subprocess.run(["git", "rev-parse", "HEAD"], cwd=config.PROJECT_DIR, capture_output=True, text=True,
                              check=True)
@@ -212,6 +213,7 @@ def tree_is_dirty():
 
 
 def write_run_info(path, run, device, settings):
+    """Write the commit, versions, device, seed, settings and constants of a run to a JSON file."""
     path.parent.mkdir(parents=True, exist_ok=True)
     constants = {k: (list(v) if isinstance(v, tuple) else v) for k, v in vars(config).items()
                  if k.isupper() and isinstance(v, (int, float, str, tuple))}
@@ -247,6 +249,7 @@ def append_log(path, row):
 
 
 def write_done(path, run, rows, planned, reason, seconds):
+    """Write the done marker with the stop reason and the last checkpoint name."""
     path.parent.mkdir(parents=True, exist_ok=True)
     last = rows[-1]["iteration"] if rows else 0
     marker = {"run": run, "reason": reason, "iterations_done": len(rows), "iterations_planned": planned,
@@ -272,6 +275,7 @@ def run_training(run="run", iterations=ITERATIONS, games=GAMES, steps=STEPS, sim
 
 def train_loop(run, iterations, games, steps, sims, window, lr, momentum, batch_size, schedule, c_puct, seed, log_path,
                run_dir, info_path, l2, budget_s, done_path, liveness_patience, init_checkpoint, workers, pool):
+    """Run the iterations of self-play, training steps, validation, checkpoint, log row and liveness check."""
     run_started = time.perf_counter()
     configure_threads()
     device = pick_device()

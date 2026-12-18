@@ -52,6 +52,7 @@ class PuctAgent:
         self.evals = 0
 
     def needs_network(self):
+        """Return True when a search needs a network call for priors or for the leaf value."""
         return self.priors == "network" or (self.leaf_value == "network" and self.value_fn is None)
 
     def evaluate(self, state, moves):
@@ -87,6 +88,7 @@ class PuctAgent:
         return net_value * state.to_move
 
     def select_child(self, node):
+        """Return the child with the highest value plus prior-weighted exploration score."""
         scale = self.c_puct * math.sqrt(node.child_visits)
         best = None
         best_key = None
@@ -101,6 +103,7 @@ class PuctAgent:
         return best
 
     def backup(self, node, black_value):
+        """Add the Black-view value to each node on the path, signed for the player who moved into it."""
         while node is not None:
             node.visits += 1
             if node.mover is not None:
@@ -110,6 +113,7 @@ class PuctAgent:
             node = node.parent
 
     def simulate(self, root, rng):
+        """Descend to a leaf by PUCT selection, expand it, and back up its value."""
         node = root
         while node.children:
             node = self.select_child(node)

@@ -9,7 +9,7 @@ import torch
 from agents.mcts import random_playout
 from config import BASE_SEED, BUDGET_S, C_PUCT, CHANNELS, BLOCKS, MAX_SIMS, TIMING_CSV
 from learning.network import OthelloNet, encode, masked_policy
-from othello.board import BLACK, Othello, legal_moves
+from othello.board import Othello, legal_moves
 
 GAME = Othello()
 

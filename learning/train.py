@@ -11,8 +11,8 @@ import torch
 
 import config
 from config import (BASE_SEED, BATCH_SIZE, C_PUCT, GAMES, ITERATIONS, L2_LAMBDA, LEARNING_RATE, MOMENTUM, RUN_INFO,
-                    RUNS_DIR, SCHEDULE, SIMS, STEPS, TORCH_THREADS, TRAINING_CSV, VALIDATION_SHARE, WINDOW)
-from learning.network import OthelloNet
+                    RUNS_DIR, SCHEDULE, SIMS, STEPS, TRAINING_CSV, VALIDATION_SHARE, WINDOW)
+from learning.network import OthelloNet, configure_threads
 from learning.selfplay import generate_games
 
 LOG = logging.getLogger(__name__)
@@ -141,11 +141,20 @@ def commit_id():
         return "unknown"
 
 
+def tree_is_dirty():
+    try:
+        out = subprocess.run(["git", "status", "--porcelain"], cwd=config.PROJECT_DIR, capture_output=True, text=True,
+                             check=True)
+        return bool(out.stdout.strip())
+    except (OSError, subprocess.CalledProcessError):
+        return True
+
+
 def write_run_info(path, run, device, settings):
     path.parent.mkdir(parents=True, exist_ok=True)
     constants = {k: (list(v) if isinstance(v, tuple) else v) for k, v in vars(config).items()
                  if k.isupper() and isinstance(v, (int, float, str, tuple))}
-    info = {"run": run, "commit": commit_id(), "python": sys.version.split()[0], "torch": torch.__version__,
+    info = {"run": run, "commit": commit_id(), "dirty": tree_is_dirty(), "python": sys.version.split()[0], "torch": torch.__version__,
             "device": device, "base_seed": BASE_SEED, "settings": settings, "constants": constants}
     with open(path, "w") as handle:
         json.dump(info, handle, indent=2)
@@ -163,18 +172,18 @@ def append_log(path, row):
 
 def run_training(run="run", iterations=ITERATIONS, games=GAMES, steps=STEPS, sims=SIMS, window=WINDOW,
                  lr=LEARNING_RATE, momentum=MOMENTUM, batch_size=BATCH_SIZE, schedule=SCHEDULE, c_puct=C_PUCT,
-                 seed=BASE_SEED, log_path=TRAINING_CSV, run_dir=RUNS_DIR, info_path=RUN_INFO):
-    torch.set_num_threads(TORCH_THREADS)
+                 seed=BASE_SEED, log_path=TRAINING_CSV, run_dir=RUNS_DIR, info_path=RUN_INFO, l2=L2_LAMBDA):
+    configure_threads()
     device = pick_device()
     torch.manual_seed(seed)
     net = OthelloNet().to(device)
-    optimizer = make_optimizer(net, lr, momentum)
+    optimizer = make_optimizer(net, lr, momentum, l2)
     generator = torch.Generator().manual_seed(seed)
     replay = Replay(window)
     held_out = []
     settings = {"iterations": iterations, "games": games, "steps": steps, "sims": sims, "window": window,
                 "learning_rate": lr, "momentum": momentum, "batch_size": batch_size, "schedule": schedule,
-                "c_puct": c_puct}
+                "c_puct": c_puct, "l2": l2}
     write_run_info(info_path, run, device, settings)
     LOG.info("run %s on %s", run, device)
     rows = []

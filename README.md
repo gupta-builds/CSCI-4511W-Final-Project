@@ -28,7 +28,7 @@ Run everything from this folder.
 python -m pytest -q
 ```
 
-Until the first tests are added, pytest collects nothing and exits with code 5.
+The tests cover the board, the evaluations, the baselines, the search, the network, the self-play and the training code.
 
 ## Planned layout
 
@@ -49,12 +49,13 @@ agents/
   evaluations.py
   baselines.py
   mcts.py
-  puct.py
 learning/
   __init__.py
   network.py
+  puct.py
   selfplay.py
   train.py
+  tune.py
 experiments/
   __init__.py
   matches.py
@@ -70,8 +71,12 @@ tests/
   test_evaluations.py
   test_baselines.py
   test_mcts.py
+  test_matches.py
   test_network.py
   test_puct.py
+  test_selfplay.py
+  test_train.py
+  test_tune.py
   test_stats.py
 results/        CSV files and run_info.json
 models/         final weights, if small

@@ -2,7 +2,12 @@ import numpy as np
 import torch
 from torch import nn
 
+from config import TORCH_THREADS
 from othello.board import BLACK, SIZE, SQUARES, legal_moves
+
+
+def configure_threads():
+    torch.set_num_threads(TORCH_THREADS)
 
 
 def encode(state):

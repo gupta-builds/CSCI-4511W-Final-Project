@@ -1,9 +1,11 @@
 import csv
+import gc
 import logging
 import random
 import time
 
 from config import BASE_SEED, GAMES_CSV, N_OPENINGS, OPENING_PLACEMENTS, OPENINGS_CSV, OVERRUN_TOLERANCE
+from learning.network import configure_threads
 from othello.board import BLACK, WHITE, Othello, disc_counts
 
 LOG = logging.getLogger(__name__)
@@ -47,6 +49,18 @@ def save_openings(openings, path=OPENINGS_CSV):
             writer.writerow([index] + list(opening))
 
 
+def timed_choose(agent, state, budget_s, rng):
+    gc.collect()
+    gc.disable()
+    try:
+        started = time.perf_counter()
+        square = agent.choose(state, budget_s, rng)
+        elapsed = time.perf_counter() - started
+    finally:
+        gc.enable()
+    return square, elapsed
+
+
 def play_match(agent_a, agent_b, opening, a_color, budget_s, seed):
     rng = random.Random(seed)
     state = GAME.initial
@@ -67,9 +81,7 @@ def play_match(agent_a, agent_b, opening, a_color, budget_s, seed):
             break
         mover = state.to_move
         agent = agents[mover]
-        started = time.perf_counter()
-        square = agent.choose(state, budget_s, rng)
-        elapsed = time.perf_counter() - started
+        square, elapsed = timed_choose(agent, state, budget_s, rng)
         if square not in legal:
             raise AssertionError(f"{agent.name} returned illegal square {square}")
         stats = getattr(agent, "last_stats", {}) or {}
@@ -132,6 +144,7 @@ def game_seed(opening_id, pair_index, color_index, base_seed=BASE_SEED):
 
 
 def run_block(agents, pairings, openings, budget_s, path=GAMES_CSV, base_seed=BASE_SEED, on_game=None):
+    configure_threads()
     for opening_id, opening in enumerate(openings):
         for pair_index, (name_a, name_b) in enumerate(pairings):
             for color_index, a_color in enumerate((BLACK, WHITE)):

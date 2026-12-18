@@ -96,3 +96,29 @@ def test_run_block_is_opening_major_and_writes_every_game(tmp_path):
         assert row["pairing"] == "random_vs_greedy"
         assert row["device"] == "cpu"
         assert int(row["black_discs"]) + int(row["white_discs"]) >= 4
+
+
+def test_run_block_sets_the_torch_threads(tmp_path):
+    import torch
+    from config import TORCH_THREADS
+    torch.set_num_threads(max(2, TORCH_THREADS + 1))
+    run_block({"random": RandomAgent(), "greedy": GreedyAgent()}, [("random", "greedy")], make_openings(1), 0.01,
+              path=tmp_path / "g.csv")
+    assert torch.get_num_threads() == TORCH_THREADS
+
+
+def test_garbage_collection_is_paused_during_a_choice_and_restored_after():
+    import gc
+    seen = []
+
+    class Probe:
+        name = "probe"
+
+        def choose(self, state, budget_s, rng):
+            seen.append(gc.isenabled())
+            return GAME.actions(state)[0]
+
+    assert gc.isenabled()
+    play_match(Probe(), RandomAgent(), make_openings(1)[0], BLACK, 0.01, 3)
+    assert seen and not any(seen)
+    assert gc.isenabled()

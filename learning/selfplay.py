@@ -3,7 +3,7 @@ import random
 import torch
 
 from config import BASE_SEED, C_PUCT, DIRICHLET_ALPHA, DIRICHLET_FRACTION, SIMS, TEMPERATURE_PLIES
-from learning.network import encode
+from learning.network import configure_threads, encode
 from learning.puct import PuctAgent
 from othello.board import SQUARES, Othello
 
@@ -47,4 +47,5 @@ def play_game(net, seed=BASE_SEED, sims=SIMS, c_puct=C_PUCT, noise=(DIRICHLET_AL
 
 
 def generate_games(net, games, seed=BASE_SEED, sims=SIMS, c_puct=C_PUCT, noise=(DIRICHLET_ALPHA, DIRICHLET_FRACTION)):
+    configure_threads()
     return [play_game(net, seed + index, sims, c_puct, noise) for index in range(games)]

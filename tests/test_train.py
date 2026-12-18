@@ -107,4 +107,25 @@ def test_run_training_on_tiny_settings(tmp_path):
     assert isinstance(net, OthelloNet) and not net.training
     meta = json.load(open(info))
     assert meta["run"] == "tiny" and meta["device"] in ("cpu", "cuda") and meta["base_seed"] == BASE_SEED
+    assert isinstance(meta["dirty"], bool)
     assert "commit" in meta and "torch" in meta and meta["constants"]["BASE_SEED"] == BASE_SEED
+
+
+def test_dirty_flag_follows_git_status(monkeypatch):
+    import subprocess
+    from learning import train
+
+    class Done:
+        def __init__(self, text):
+            self.stdout = text
+
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: Done(" M config.py\n"))
+    assert train.tree_is_dirty() is True
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: Done(""))
+    assert train.tree_is_dirty() is False
+
+    def fail(*a, **k):
+        raise OSError
+
+    monkeypatch.setattr(subprocess, "run", fail)
+    assert train.tree_is_dirty() is True

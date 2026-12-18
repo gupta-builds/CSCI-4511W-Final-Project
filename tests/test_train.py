@@ -269,3 +269,23 @@ def test_a_warm_start_loads_the_given_checkpoint(tmp_path):
     assert rows[0]["value_std"] == pytest.approx(expected["value_std"], abs=1e-4)
     assert rows[0]["logit_std"] == pytest.approx(expected["logit_std"], abs=1e-4)
     assert isinstance(warmed, OthelloNet)
+
+
+def test_a_run_with_two_workers_logs_liveness_and_records_the_worker_count(tmp_path):
+    rows = run_training(run="pool", iterations=2, games=4, steps=3, sims=4, window=1000, batch_size=16,
+                        log_path=tmp_path / "log.csv", run_dir=tmp_path / "runs", info_path=tmp_path / "info.json",
+                        workers=2, liveness_patience=None)
+    assert [r["iteration"] for r in rows] == [1, 2] and all(r["positions"] > 0 for r in rows)
+    assert json.load(open(tmp_path / "info.json"))["settings"]["workers"] == 2
+    written = list(csv.DictReader(open(tmp_path / "log.csv")))
+    assert len(written) == 2 and float(written[0]["logit_std"]) >= 0
+
+
+def test_a_run_with_workers_matches_the_single_process_run_exactly(tmp_path):
+    kwargs = dict(iterations=1, games=4, steps=3, sims=4, window=1000, batch_size=16, liveness_patience=None)
+    one = run_training(run="a", log_path=tmp_path / "a.csv", run_dir=tmp_path / "ra", info_path=tmp_path / "ia.json",
+                       workers=1, **kwargs)
+    two = run_training(run="b", log_path=tmp_path / "b.csv", run_dir=tmp_path / "rb", info_path=tmp_path / "ib.json",
+                       workers=2, **kwargs)
+    assert one[0]["positions"] == two[0]["positions"]
+    assert one[0]["validation_loss"] == two[0]["validation_loss"]

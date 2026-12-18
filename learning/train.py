@@ -15,9 +15,9 @@ import torch
 import config
 from config import (BASE_SEED, BATCH_SIZE, C_PUCT, GAMES, ITERATIONS, L2_LAMBDA, LEARNING_RATE, LIVE_LOGIT_STD,
                     LIVE_PATIENCE, LIVE_VALUE_STD, MOMENTUM, PROBE_POSITIONS, PROBE_SEED, RUN_INFO, RUNS_DIR, SCHEDULE,
-                    SIMS, STEPS, TRAINING_CSV, VALIDATION_SHARE, WINDOW)
+                    SIMS, STEPS, TRAINING_CSV, VALIDATION_SHARE, WINDOW, WORKERS)
 from learning.network import OthelloNet, configure_threads, encode
-from learning.selfplay import generate_games
+from learning.selfplay import SelfPlayPool, generate_games
 from othello.board import Othello
 
 LOG = logging.getLogger(__name__)
@@ -236,7 +236,19 @@ def write_done(path, run, rows, planned, reason, seconds):
 def run_training(run="run", iterations=ITERATIONS, games=GAMES, steps=STEPS, sims=SIMS, window=WINDOW,
                  lr=LEARNING_RATE, momentum=MOMENTUM, batch_size=BATCH_SIZE, schedule=SCHEDULE, c_puct=C_PUCT,
                  seed=BASE_SEED, log_path=TRAINING_CSV, run_dir=RUNS_DIR, info_path=RUN_INFO, l2=L2_LAMBDA,
-                 budget_s=None, done_path=None, liveness_patience=LIVE_PATIENCE, init_checkpoint=None):
+                 budget_s=None, done_path=None, liveness_patience=LIVE_PATIENCE, init_checkpoint=None, workers=1):
+    pool = SelfPlayPool(workers) if workers > 1 else None
+    try:
+        return train_loop(run, iterations, games, steps, sims, window, lr, momentum, batch_size, schedule, c_puct, seed,
+                          log_path, run_dir, info_path, l2, budget_s, done_path, liveness_patience, init_checkpoint,
+                          workers, pool)
+    finally:
+        if pool is not None:
+            pool.close()
+
+
+def train_loop(run, iterations, games, steps, sims, window, lr, momentum, batch_size, schedule, c_puct, seed, log_path,
+               run_dir, info_path, l2, budget_s, done_path, liveness_patience, init_checkpoint, workers, pool):
     run_started = time.perf_counter()
     configure_threads()
     device = pick_device()
@@ -250,7 +262,7 @@ def run_training(run="run", iterations=ITERATIONS, games=GAMES, steps=STEPS, sim
     held_out = []
     settings = {"iterations": iterations, "games": games, "steps": steps, "sims": sims, "window": window,
                 "learning_rate": lr, "momentum": momentum, "batch_size": batch_size, "schedule": schedule,
-                "c_puct": c_puct, "l2": l2, "seed": seed, "budget_s": budget_s}
+                "c_puct": c_puct, "l2": l2, "seed": seed, "budget_s": budget_s, "workers": workers}
     write_run_info(info_path, run, device, settings)
     LOG.info("run %s on %s", run, device)
     rows = []
@@ -265,7 +277,10 @@ def run_training(run="run", iterations=ITERATIONS, games=GAMES, steps=STEPS, sim
                 LOG.info("stopping before iteration %d: the budget of %.0f s would be passed", iteration, budget_s)
                 break
         play_net = copy.deepcopy(net).to("cpu").eval()
-        batch = generate_games(play_net, games, seed + 1000 * iteration, sims, c_puct)
+        if pool is None:
+            batch = generate_games(play_net, games, seed + 1000 * iteration, sims, c_puct)
+        else:
+            batch = pool.generate(play_net, games, seed + 1000 * iteration, sims, c_puct)
         train_games, validation_games = split_games(batch, VALIDATION_SHARE, seed + iteration)
         replay.add(*stack_games(train_games, device))
         held_out.extend(validation_games)
@@ -303,10 +318,12 @@ def main():
     parser.add_argument("--log", type=Path, default=TRAINING_CSV)
     parser.add_argument("--info", type=Path, default=RUN_INFO)
     parser.add_argument("--budget-hours", type=float, default=None)
+    parser.add_argument("--workers", type=int, default=WORKERS)
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     budget = None if args.budget_hours is None else args.budget_hours * 3600
-    run_training(run=args.run, seed=args.seed, log_path=args.log, info_path=args.info, budget_s=budget)
+    run_training(run=args.run, seed=args.seed, log_path=args.log, info_path=args.info, budget_s=budget,
+                 workers=args.workers)
 
 
 if __name__ == "__main__":

@@ -216,3 +216,18 @@ def test_a_lambda_trial_that_is_dead_is_never_chosen(tmp_path, monkeypatch):
     best, rows = tune.run_lambda(None, None, winner, path=tmp_path / "t.csv", kind="lambda2")
     assert best["lam"] == 1e-4 and len(rows) == 4
     assert all(r["kind"] == "lambda2" for r in csv.DictReader(open(tmp_path / "t.csv")))
+
+
+def test_the_fallback_runner_up_skips_the_winner_and_settings_confirmed_dead():
+    from learning.tune import fallback_runner_up
+
+    def row(m, lr, loss, steps=300, alive=True):
+        return {"momentum": m, "learning_rate": lr, "schedule": "constant", "batch_size": 128, "steps": steps,
+                "validation_loss": loss, "alive": alive}
+
+    rows = [row(0.9, 0.1, 2.0), row(0.5, 0.05, 2.1), row(0.0, 0.01, 2.2), row(0.9, 0.05, float("nan")),
+            row(0.9, 0.1, 2.0, 1200, False)]
+    confirmed = [rows[4], row(0.5, 0.05, 2.3, 1200)]
+    runner = fallback_runner_up(rows, confirmed, row(0.5, 0.05, 2.3, 1200))
+    assert (runner["momentum"], runner["learning_rate"]) == (0.0, 0.01)
+    assert fallback_runner_up(rows[:2], confirmed, row(0.5, 0.05, 2.3, 1200)) is None

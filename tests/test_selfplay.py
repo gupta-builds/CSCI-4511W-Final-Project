@@ -82,3 +82,32 @@ def test_temperature_rule():
     picks = {pick_move(root, 0, random.Random(seed)) for seed in range(200)}
     assert picks <= {8, 13, 27}
     assert len(picks) > 1
+
+
+def test_two_workers_play_the_same_games_as_one_process_with_unique_seeds():
+    from learning.selfplay import SelfPlayPool
+
+    net = untrained_net()
+    single = generate_games(net, 4, seed=BASE_SEED, sims=8)
+    with SelfPlayPool(2) as pool:
+        pooled = pool.generate(net, 4, seed=BASE_SEED, sims=8)
+    assert [g["moves"] for g in pooled] == [g["moves"] for g in single]
+    assert torch.equal(pooled[3]["planes"], single[3]["planes"]) and torch.equal(pooled[1]["pi"], single[1]["pi"])
+    assert len({tuple(g["moves"]) for g in pooled}) > 1
+
+
+def test_workers_do_not_touch_cuda_and_run_on_one_thread():
+    from learning.selfplay import SelfPlayPool
+
+    with SelfPlayPool(2) as pool:
+        info = pool.pool.map(probe_worker, range(2))
+    assert all(threads == 1 and not initialized for threads, initialized in info)
+
+
+def probe_worker(_):
+    import torch as t
+    from learning.selfplay import play_chunk
+
+    net = OthelloNet()
+    play_chunk(({k: v for k, v in net.state_dict().items()}, 32, 2, [1], 2, 3.0, (1.0, 0.25)))
+    return t.get_num_threads(), t.cuda.is_initialized()

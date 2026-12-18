@@ -12,7 +12,7 @@ from agents.baselines import RandomAgent
 from config import (BASE_SEED, BATCH_SIZE, C_PUCT, CONFIRM_STEPS, L2_LAMBDA, LAMBDAS, LEARNING_RATE, MOMENTUM,
                     PILOT_C_PUCT, PILOT_GAMES, PILOT_ITERATIONS, PILOT_SEED, PILOT_SELFPLAY, PILOT_SIMS, PILOT_STEPS,
                     QUALIFY_MARGIN, ROUND2_BATCHES, ROUND2_MOMENTUM, ROUND2_RATES, ROUND2_SCHEDULES, RUNS_DIR, SCHEDULE,
-                    STEPS,
+                    STEPS, WORKERS,
                     TUNE_BATCHES, TUNE_GAMES, TUNE_MOMENTUM, TUNE_RATES, TUNE_SIMS, TUNE_STEPS, TUNING_CSV,
                     VALIDATION_SHARE)
 from experiments.matches import make_openings, timed_choose
@@ -180,8 +180,21 @@ def run_grid2(train, validation, path=TUNING_CSV, seed=BASE_SEED, kind="grid2"):
         LOG.info("%s", row)
     confirmed = confirm(train, validation, rows, path, seed=seed, kind=kind)
     ranked = rank(confirmed)
-    return {"rows": rows, "confirmed": confirmed, "winner": ranked[0] if ranked else None,
-            "runner_up": ranked[1] if len(ranked) > 1 else None}
+    winner = ranked[0] if ranked else None
+    runner_up = ranked[1] if len(ranked) > 1 else (fallback_runner_up(rows, confirmed, winner) if winner else None)
+    return {"rows": rows, "confirmed": confirmed, "winner": winner, "runner_up": runner_up}
+
+
+def setting_key(row):
+    return (row["momentum"], row["learning_rate"], row["schedule"], row["batch_size"])
+
+
+def fallback_runner_up(rows, confirmed, winner):
+    dead = {setting_key(r) for r in confirmed if not r.get("alive", True)}
+    for row in distinct([r for r in rows if r["steps"] == TUNE_STEPS], len(rows)):
+        if setting_key(row) != setting_key(winner) and setting_key(row) not in dead:
+            return row
+    return None
 
 
 def edge_status(row, rates, batches):
@@ -268,7 +281,7 @@ def pilot_trial(settings, c_puct, sims, lam, path=TUNING_CSV, budget_s=0.1, seed
                         momentum=settings["momentum"], batch_size=settings["batch_size"],
                         schedule=settings["schedule"], c_puct=c_puct, seed=seed, l2=lam,
                         log_path=RUNS_DIR / "tune_pilots_log.csv", info_path=RUNS_DIR / "tune_pilots_info.json",
-                        liveness_patience=None)
+                        liveness_patience=None, workers=WORKERS)
     net = load_net(RUNS_DIR / name / f"it_{settings['iterations']}.pt", "cpu")
     score = score_against_random(net, make_openings(PILOT_GAMES, PILOT_SEED), budget_s, PILOT_SEED, c_puct)
     row = {"momentum": settings["momentum"], "learning_rate": settings["learning_rate"],
@@ -308,7 +321,7 @@ def run_veto(candidate, init_checkpoint, name, path=TUNING_CSV, iterations=3, ga
                         lr=candidate["learning_rate"], momentum=candidate["momentum"],
                         batch_size=candidate["batch_size"], schedule=candidate["schedule"], c_puct=c_puct, seed=seed,
                         l2=l2, log_path=RUNS_DIR / "tune_veto_log.csv", info_path=RUNS_DIR / "tune_veto_info.json",
-                        liveness_patience=None, init_checkpoint=init_checkpoint)
+                        liveness_patience=None, init_checkpoint=init_checkpoint, workers=WORKERS)
     alive = all(is_alive(r) for r in rows)
     row = {"momentum": candidate["momentum"], "learning_rate": candidate["learning_rate"],
            "schedule": candidate["schedule"], "batch_size": candidate["batch_size"], "steps": iterations * steps,
@@ -351,6 +364,11 @@ def retune(stage, state_path=RUNS_DIR / "tune2.json", pilot_checkpoint=RUNS_DIR 
         state["grid2"] = {"winner": clean(result["winner"]),
                           "runner_up": clean(result["runner_up"]) if result["runner_up"] else None,
                           "confirmed": [clean(r) for r in result["confirmed"]]}
+    elif stage == "runner_up":
+        rows = read_rows(TUNING_CSV, "grid2")
+        confirmed = [r for r in rows if r["steps"] == CONFIRM_STEPS]
+        runner = fallback_runner_up(rows, confirmed, state["grid2"]["winner"])
+        state["grid2"]["runner_up"] = clean(runner) if runner else None
     elif stage == "veto":
         grid = state["grid2"]
         out = {}
@@ -387,7 +405,7 @@ def retune(stage, state_path=RUNS_DIR / "tune2.json", pilot_checkpoint=RUNS_DIR 
 
 def main(stage="round1"):
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
-    if stage in ("grid2", "veto", "lambda", "pilots") and "--retune" in sys.argv:
+    if stage in ("grid2", "runner_up", "veto", "lambda", "pilots") and "--retune" in sys.argv:
         retune(stage)
         return
     device = pick_device()

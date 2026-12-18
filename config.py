@@ -9,7 +9,7 @@ N_OPENINGS         = 100
 OPENING_PLACEMENTS = 4
 
 E2_CLASS_WEIGHTS = {"corner": 20, "c_square": -5, "x_square": -8, "edge": 3, "interior": 1}
-C_PUCT   = 5.0
+C_PUCT   = 3.0
 CHANNELS = 32
 BLOCKS   = 2
 MAX_SIMS = 10000
@@ -20,6 +20,7 @@ DIRICHLET_FRACTION = 0.25
 TEMPERATURE_PLIES  = 8
 VALIDATION_SHARE   = 0.10
 TORCH_THREADS      = 1
+WORKERS            = 8
 
 PROBE_POSITIONS = 400
 PROBE_SEED      = BASE_SEED + 7
@@ -27,10 +28,10 @@ LIVE_VALUE_STD  = 0.05
 LIVE_LOGIT_STD  = 0.01
 LIVE_PATIENCE   = 2
 
-LEARNING_RATE = 0.8
-MOMENTUM      = 0.9
+LEARNING_RATE = 0.05
+MOMENTUM      = 0.5
 BATCH_SIZE    = 128
-SCHEDULE      = "step_decay"
+SCHEDULE      = "constant"
 L2_LAMBDA     = 1e-5
 WINDOW        = 107324
 ITERATIONS    = 25

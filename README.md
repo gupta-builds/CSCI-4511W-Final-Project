@@ -82,7 +82,9 @@ experiments/
   run_all.py         the chain driver
   make_tables.py     LaTeX tables from the CSV files
   plots.py           figures from the CSV files
-tests/               pytest files and a second Othello implementation for checks
+tests/               pytest files, grouped by package
+  othello/ agents/ learning/ experiments/
+  support/           shared test helpers and a second Othello implementation for checks
 results/             CSV files and run_info.json (run1/ holds an earlier run)
 models/              saved weights
 runs/                checkpoints and driver state during training (not tracked)

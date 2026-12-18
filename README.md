@@ -34,7 +34,7 @@ The tests cover the board, the evaluations, the baselines, the search, the netwo
 
 All commands run from this folder. The constants live in `config.py`, and each run writes `run_info.json` with the commit, the library versions, the device and the constants.
 
-1. Optimizer, regularization, search constants. These steps write `results/tuning.csv`.
+1. Optimizer, regularization, search constants. These steps write `results/tuning.csv`. They start from the network saved at iteration 4 of a short pilot run named `pilot` (`runs/pilot/it_4.pt`), which is not tracked. The four log rows of that pilot, 10 self-play games each, are in `results/training_log.csv`.
 
 ```
 python -m learning.tune grid2 --retune
@@ -51,7 +51,13 @@ python -m learning.train v2 --seed 4511 --log results\training_log.csv --info re
 python -m learning.train v2_seed2 --seed 104511 --log runs\v2_seed2\training_log.csv --info runs\v2_seed2\run_info.json --budget-hours 3.25 --workers 8
 ```
 
-3. Matches, statistics, tables and figures. The driver waits for both runs, checks the final checkpoint (a score against the random player and the liveness check), plays the games that are missing from `results/games.csv`, fits the ratings, and writes the tables to `report/tables/` and the figures to `report/figures/`. It saves its state in `runs/status.json` and can be started again after an interruption.
+3. Timing. The simulations per second of the search on each device, measured with an untrained network. This writes `results/timing.csv`, which the timing table reads.
+
+```
+python -c "from learning.puct import measure_timing; measure_timing()"
+```
+
+4. Matches, statistics, tables and figures. The driver waits for both runs, checks the final checkpoint (a score against the random player and the liveness check), plays the games that are missing from `results/games.csv`, fits the ratings, and writes the tables to `report/tables/` and the figures to `report/figures/`. It saves its state in `runs/status.json` and can be started again after an interruption.
 
 ```
 python -m experiments.run_all --train-run v2 --seed2-run v2_seed2

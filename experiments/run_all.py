@@ -42,7 +42,6 @@ STILL_ACTIVE = 259
 
 class ChainStopped(Exception):
     """Raised when the training and match chain cannot continue and must stop."""
-    pass
 
 
 def set_execution_state(flags):

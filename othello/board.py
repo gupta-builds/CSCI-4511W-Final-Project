@@ -46,7 +46,6 @@ START_BOARD = _start_board()
 
 class IllegalMove(Exception):
     """Raised when a move flips no discs, so it is not legal for that player."""
-    pass
 
 
 @dataclass(frozen=True, slots=True)

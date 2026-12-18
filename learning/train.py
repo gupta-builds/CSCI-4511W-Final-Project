@@ -29,7 +29,6 @@ TRAINING_COLUMNS = OLD_TRAINING_COLUMNS + ["value_std", "logit_std"]
 
 class DeadNetworkError(RuntimeError):
     """Raised when a training run stops because the network gives near-constant output."""
-    pass
 
 
 def pick_device():

@@ -16,7 +16,7 @@ from experiments import make_tables, plots, runners
 from experiments.matches import make_openings
 from experiments.stats import AGENTS, pairing_score, read_games, strongest_handcrafted, write_elo
 from learning.network import configure_threads
-from learning.train import load_net
+from learning.train import is_alive, liveness, load_net
 
 LOG = logging.getLogger("run_all")
 
@@ -33,8 +33,8 @@ RETRY_WAIT_SECONDS = 60
 MIN_GAMES_FOR_RATE = 20
 G3_GAMES = 100
 SMOKE_G3_GAMES = 10
-HARD_STOP = "2026-12-18T15:00:00"
-TRAIN_HARD_STOP = "2026-12-18T10:00:00"
+HARD_STOP = "2026-12-18T19:00:00"
+TRAIN_HARD_STOP = "2026-12-18T16:30:00"
 ES_CONTINUOUS = 0x80000000
 ES_SYSTEM_REQUIRED = 0x00000001
 STILL_ACTIVE = 259
@@ -150,7 +150,7 @@ def write_json(path, data):
 
 class Driver:
     def __init__(self, options, clock=datetime.now, sleep=time.sleep, score_fn=None, alive=pid_alive,
-                 kill=kill_training, load=None):
+                 kill=kill_training, load=None, live_fn=None):
         self.options = options
         self.clock = clock
         self.sleep = sleep
@@ -158,6 +158,7 @@ class Driver:
         self.kill = kill
         self.load = load or cpu_percent
         self.score_fn = score_fn
+        self.live_fn = live_fn
         out = options.out
         self.state_dir = Path(out) if out else RUNS_DIR
         self.results_dir = Path(out) / "results" if out else RESULTS_DIR
@@ -250,8 +251,8 @@ class Driver:
             if index >= len(RUNGS):
                 LOG.warning("projected end %s passes the hard stop and no rung is left", stamp(end))
                 return
-            if index == 2 and (stage != "round_robin" or self.games_done("round_robin") <
-                               2 * len(runners.round_robin_pairings())):
+            if index == 2 and (stage != "round_robin" or
+                               runners.completed_openings(self.games_path, runners.learned_pairings()) < 1):
                 return
             self.apply_rung(index, stage, f"projected end {stamp(end)} passes {stamp(self.hard_stop)}")
 
@@ -410,22 +411,40 @@ class Driver:
         net = load_net(path, "cpu")
         return score(net, make_openings(N_OPENINGS)[:games], self.options.budget, BASE_SEED, C_PUCT), games
 
+    def checkpoint_liveness(self, path):
+        if self.live_fn is not None:
+            return self.live_fn(path)
+        return liveness(load_net(path, "cpu"))
+
     def stage_g3_check(self):
         self.log_load("the G3 check")
         score, games = self.score_checkpoint(self.status["checkpoint"])
-        self.status["g3"]["final"] = {"score": score, "games": games}
-        LOG.info("G3: final checkpoint scores %.3f over %d games against random", score, games)
+        stats = self.checkpoint_liveness(self.status["checkpoint"])
+        alive = is_alive(stats)
+        self.status["g3"]["final"] = {"score": score, "games": games, "value_std": stats["value_std"],
+                                      "logit_std": stats["logit_std"], "alive": alive}
+        LOG.info("G3: final checkpoint scores %.3f over %d games against random, value std %.4f, logit std %.4f",
+                 score, games, stats["value_std"], stats["logit_std"])
         self.save()
+        if not alive:
+            raise ChainStopped(f"G3 failed: the final checkpoint is dead, it gives nearly the same output for every "
+                               f"position (value std {stats['value_std']:.4f}, logit std {stats['logit_std']:.4f}), "
+                               f"whatever its score of {score:.3f} against random")
         if not score > 0.5:
             raise ChainStopped(f"G3 failed: the final checkpoint scored {score:.3f} over {games} games against "
                                f"random and must score above 0.5")
         if self.status["seed2_checkpoint"]:
             second, games = self.score_checkpoint(self.status["seed2_checkpoint"])
-            self.status["g3"]["seed2"] = {"score": second, "games": games}
-            LOG.info("G3: second seed scores %.3f over %d games against random", second, games)
-            if not second > 0.5:
+            second_stats = self.checkpoint_liveness(self.status["seed2_checkpoint"])
+            second_alive = is_alive(second_stats)
+            self.status["g3"]["seed2"] = {"score": second, "games": games, "value_std": second_stats["value_std"],
+                                          "logit_std": second_stats["logit_std"], "alive": second_alive}
+            LOG.info("G3: second seed scores %.3f over %d games against random, alive %s", second, games,
+                     second_alive)
+            if not second > 0.5 or not second_alive:
                 self.status["seed2_checkpoint"] = None
-                self.drop_variant_a(f"G3: the second seed scored {second:.3f} against random")
+                self.drop_variant_a(f"G3: the second seed scored {second:.3f} against random and alive is "
+                                    f"{second_alive}")
             self.save()
 
     def match_progress(self, stage, start_total, started_at):
@@ -453,20 +472,22 @@ class Driver:
         runners.repair_games_csv(self.games_path)
         pairings = runners.round_robin_pairings()
         start = runners.played_count(self.games_path, pairings)
-        per_opening = 2 * len(pairings)
         self.note_progress("round_robin", start, self.planned_games("round_robin"))
         self.save()
         if start:
             LOG.info("resuming the round robin with %d games already in %s", start, self.games_path)
         state, on_game = self.match_progress("round_robin", start, time.perf_counter())
 
+        learned = runners.learned_pairings()
+
         def stop():
-            return self.must_stop_matches() or (self.settings()["round_robin_cut"] and state["total"] % per_opening == 0)
+            return self.must_stop_matches() or (self.settings()["round_robin_cut"] and
+                                                runners.partial_openings(self.games_path, learned) == 0)
 
         self.log_load("the round robin")
         runners.run_round_robin(self.results_dir, self.status["checkpoint"], self.settings()["round_robin_openings"],
                                 self.options.budget, on_game, stop)
-        openings_done = state["total"] // per_opening
+        openings_done = runners.completed_openings(self.games_path, learned)
         if openings_done < self.settings()["round_robin_openings"]:
             LOG.warning("round robin ended with %d of %d openings", openings_done,
                         self.settings()["round_robin_openings"])
@@ -475,7 +496,9 @@ class Driver:
         self.save()
 
     def stage_stats(self):
-        rows = [r for r in read_games(self.games_path) if r["black"] in AGENTS and r["white"] in AGENTS]
+        limit = self.settings()["round_robin_openings"]
+        rows = [r for r in read_games(self.games_path) if r["black"] in AGENTS and r["white"] in AGENTS
+                and int(r["opening_id"]) < limit]
         table = write_elo(rows, self.results_dir / "elo.csv")
         strongest = strongest_handcrafted(rows)
         self.status["strongest"] = strongest
@@ -539,8 +562,8 @@ def parse_args(argv=None):
     parser.add_argument("--smoke", action="store_true")
     parser.add_argument("--final-ckpt", type=Path, default=None)
     parser.add_argument("--seed2-ckpt", type=Path, default=None)
-    parser.add_argument("--train-run", default="final")
-    parser.add_argument("--seed2-run", default="seed2")
+    parser.add_argument("--train-run", default="v2")
+    parser.add_argument("--seed2-run", default="v2_seed2")
     parser.add_argument("--hard-stop", default=HARD_STOP)
     parser.add_argument("--train-hard-stop", default=TRAIN_HARD_STOP)
     parser.add_argument("--budget", type=float, default=BUDGET_S)

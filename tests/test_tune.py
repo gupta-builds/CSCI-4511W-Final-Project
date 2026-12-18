@@ -135,3 +135,84 @@ def test_confirmation_uses_distinct_configurations_and_falls_back_when_all_diver
     assert result["fallback"] is True
     assert result["winner"] == one
     assert len(list(csv.DictReader(open(tmp_path / "t.csv")))) == 3
+
+
+def test_a_trial_records_the_liveness_of_its_network(tmp_path):
+    data = build_dataset(games=3, sims=4, cache=tmp_path / "d.pt")
+    train, validation = prepare(data, "cpu")
+    row = run_trial(train, validation, 0.9, 0.05, "constant", 16, steps=6, seed=BASE_SEED)
+    assert row["value_std"] >= 0 and row["logit_std"] >= 0 and isinstance(row["alive"], bool)
+
+
+def test_a_dead_trial_with_the_lowest_loss_never_wins():
+    from learning.tune import finite
+
+    dead = {"momentum": 0.9, "learning_rate": 0.8, "validation_loss": 1.0, "alive": False}
+    live = {"momentum": 0.9, "learning_rate": 0.1, "validation_loss": 2.0, "alive": True}
+    assert pick_winner([dead, live]) == live
+    assert finite([dead]) == []
+    assert rank([dead, live]) == [live]
+
+
+def liveness_trial(train, validation, momentum, lr, schedule, batch_size, steps=300, seed=0, l2=0.0):
+    row = fake_trial(train, validation, momentum, lr, schedule, batch_size, steps, seed, l2)
+    row["alive"] = lr <= 0.1
+    row["value_std"] = 0.5 if row["alive"] else 0.0
+    row["logit_std"] = 0.2 if row["alive"] else 0.0
+    return row
+
+
+def test_grid2_keeps_old_rows_logs_the_kind_and_picks_a_live_winner(tmp_path, monkeypatch):
+    import learning.tune as tune
+    monkeypatch.setattr(tune, "run_trial", liveness_trial)
+    monkeypatch.setattr(tune, "TUNE_MOMENTUM", (0.0, 0.9))
+    monkeypatch.setattr(tune, "TUNE_RATES", (0.2, 0.1, 0.05))
+    monkeypatch.setattr(tune, "TUNE_BATCHES", (16,))
+    path = tmp_path / "tuning.csv"
+    path.write_text(",".join(TUNING_COLUMNS[:12]) + "\n0.9,0.8,constant,128,300,2.5,1.0,grid,,,,\n")
+    tune.migrate(path)
+    result = tune.run_grid2(None, None, path=path)
+    written = list(csv.DictReader(open(path)))
+    assert written[0]["kind"] == "grid" and written[0]["learning_rate"] == "0.8" and written[0]["alive"] is None
+    new = written[1:]
+    assert all(r["kind"] == "grid2" for r in new) and all(r["alive"] in ("True", "False") for r in new)
+    assert len(new) == 6 + 3 + 3
+    assert result["winner"]["alive"] and result["winner"]["learning_rate"] <= 0.1
+    assert result["runner_up"]["alive"] and result["runner_up"] != result["winner"]
+    assert all(r["alive"] for r in result["confirmed"])
+
+
+def test_the_veto_takes_the_runner_up_only_when_the_winner_dies():
+    from learning.tune import choose_after_veto
+
+    assert choose_after_veto("w", "r", True, True) == "w"
+    assert choose_after_veto("w", "r", True, False) == "w"
+    assert choose_after_veto("w", "r", False, True) == "r"
+    assert choose_after_veto("w", "r", False, False) is None
+    assert choose_after_veto("w", None, False, False) is None
+
+
+def test_a_dead_network_never_qualifies_in_a_pilot_choice():
+    from learning.tune import choose_value
+
+    rows = [{"c_puct": 3.0, "pilot_score": 0.5, "alive": True}, {"c_puct": 1.0, "pilot_score": 0.9, "alive": False},
+            {"c_puct": 2.0, "pilot_score": 0.65, "alive": True}]
+    assert choose_value(rows, 3.0, "c_puct") == 2.0
+    rows[2]["alive"] = False
+    assert choose_value(rows, 3.0, "c_puct") == 3.0
+
+
+def test_a_lambda_trial_that_is_dead_is_never_chosen(tmp_path, monkeypatch):
+    import learning.tune as tune
+
+    def trial(train, validation, momentum, lr, schedule, batch_size, steps=300, seed=0, l2=0.0):
+        row = fake_trial(train, validation, momentum, lr, schedule, batch_size, steps, seed)
+        row["validation_loss"] = 2.0 - l2
+        row["alive"] = l2 < 1e-3
+        return row
+
+    monkeypatch.setattr(tune, "run_trial", trial)
+    winner = {"momentum": 0.9, "learning_rate": 0.1, "schedule": "constant", "batch_size": 16}
+    best, rows = tune.run_lambda(None, None, winner, path=tmp_path / "t.csv", kind="lambda2")
+    assert best["lam"] == 1e-4 and len(rows) == 4
+    assert all(r["kind"] == "lambda2" for r in csv.DictReader(open(tmp_path / "t.csv")))

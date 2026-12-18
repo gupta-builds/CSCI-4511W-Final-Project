@@ -130,6 +130,16 @@ def test_figures_are_written_as_pdf_files(tmp_path):
         assert data.startswith(b"%PDF") and len(data) > 1000
 
 
+def test_the_first_runs_training_curve_is_drawn_only_when_its_log_exists(tmp_path):
+    results, _, log = results_folder(tmp_path, full_rows())
+    report = tmp_path / "report"
+    (results / "run1").mkdir()
+    (results / "run1" / "training_log.csv").write_text(log.read_text())
+    names = make_figures(results, log, "final", report)
+    assert names == FIGURE_NAMES + ["training_loss_run1"]
+    assert (report / "figures" / "training_loss_run1.pdf").read_bytes().startswith(b"%PDF")
+
+
 def test_training_curves_reject_a_run_with_no_rows(tmp_path):
     _, _, log = results_folder(tmp_path, full_rows(openings=2))
     with pytest.raises(ValueError):

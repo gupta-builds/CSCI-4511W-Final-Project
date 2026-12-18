@@ -1,5 +1,6 @@
 import csv
 import itertools
+import json
 import logging
 import random
 import sys
@@ -11,29 +12,30 @@ from agents.baselines import RandomAgent
 from config import (BASE_SEED, BATCH_SIZE, C_PUCT, CONFIRM_STEPS, L2_LAMBDA, LAMBDAS, LEARNING_RATE, MOMENTUM,
                     PILOT_C_PUCT, PILOT_GAMES, PILOT_ITERATIONS, PILOT_SEED, PILOT_SELFPLAY, PILOT_SIMS, PILOT_STEPS,
                     QUALIFY_MARGIN, ROUND2_BATCHES, ROUND2_MOMENTUM, ROUND2_RATES, ROUND2_SCHEDULES, RUNS_DIR, SCHEDULE,
+                    STEPS,
                     TUNE_BATCHES, TUNE_GAMES, TUNE_MOMENTUM, TUNE_RATES, TUNE_SIMS, TUNE_STEPS, TUNING_CSV,
                     VALIDATION_SHARE)
 from experiments.matches import make_openings, timed_choose
 from learning.network import OthelloNet, configure_threads
 from learning.puct import PuctAgent
 from learning.selfplay import generate_games
-from learning.train import (Replay, load_net, make_optimizer, pick_device, run_training, split_games, stack_games,
-                            train_steps, validation_loss)
+from learning.train import (Replay, is_alive, liveness, load_net, make_optimizer, pick_device, run_training,
+                            split_games, stack_games, train_steps, validation_loss)
 from othello.board import BLACK, WHITE, Othello, disc_counts
 
 LOG = logging.getLogger(__name__)
 GAME = Othello()
 
 TUNING_COLUMNS = ["momentum", "learning_rate", "schedule", "batch_size", "steps", "validation_loss", "seconds",
-                  "kind", "c_puct", "sims", "lam", "pilot_score"]
+                  "kind", "c_puct", "sims", "lam", "pilot_score", "value_std", "logit_std", "alive"]
 
 
-def build_dataset(games=TUNE_GAMES, sims=TUNE_SIMS, seed=BASE_SEED, cache=None):
+def build_dataset(games=TUNE_GAMES, sims=TUNE_SIMS, seed=BASE_SEED, cache=None, net=None):
     if cache is not None and cache.exists():
         return torch.load(cache)
     configure_threads()
     torch.manual_seed(seed)
-    net = OthelloNet().eval()
+    net = OthelloNet().eval() if net is None else net.eval()
     data = generate_games(net, games, seed, sims)
     if cache is not None:
         cache.parent.mkdir(parents=True, exist_ok=True)
@@ -63,8 +65,11 @@ def run_trial(train, validation, momentum, lr, schedule, batch_size, steps=TUNE_
     loss = validation_loss(net, *validation)
     if not loss == loss or loss > start_loss:
         loss = float("nan")
+    stats = liveness(net)
     return {"momentum": momentum, "learning_rate": lr, "schedule": schedule, "batch_size": batch_size,
-            "steps": steps, "validation_loss": loss, "seconds": round(time.perf_counter() - started, 3)}
+            "steps": steps, "validation_loss": loss, "seconds": round(time.perf_counter() - started, 3),
+            "value_std": round(stats["value_std"], 5), "logit_std": round(stats["logit_std"], 5),
+            "alive": is_alive(stats)}
 
 
 def migrate(path):
@@ -98,12 +103,13 @@ def read_rows(path=TUNING_CSV, kind=None):
         typed.append({"momentum": float(row["momentum"]), "learning_rate": float(row["learning_rate"]),
                       "schedule": row["schedule"], "batch_size": int(row["batch_size"]), "steps": int(row["steps"]),
                       "validation_loss": float(row["validation_loss"]), "kind": row["kind"],
-                      "lam": float(row["lam"]) if row.get("lam") else None})
+                      "lam": float(row["lam"]) if row.get("lam") else None,
+                      "alive": row.get("alive") in (None, "", "True")})
     return typed
 
 
 def finite(rows):
-    return [r for r in rows if r["validation_loss"] == r["validation_loss"]]
+    return [r for r in rows if r["validation_loss"] == r["validation_loss"] and r.get("alive", True)]
 
 
 def rank(rows):
@@ -115,11 +121,11 @@ def pick_winner(rows):
 
 
 def run_round(train, validation, momenta, rates, batches, schedules, steps=TUNE_STEPS, path=TUNING_CSV,
-              seed=BASE_SEED):
+              seed=BASE_SEED, kind="grid"):
     rows = []
     for momentum, lr, batch_size, schedule in itertools.product(momenta, rates, batches, schedules):
         row = run_trial(train, validation, momentum, lr, schedule, batch_size, steps, seed)
-        append_row(path, {**row, "kind": "grid"})
+        append_row(path, {**row, "kind": kind})
         rows.append(row)
         LOG.info("%s", row)
     return rows
@@ -150,15 +156,32 @@ def distinct(rows, count):
     return kept[:count]
 
 
-def confirm(train, validation, candidates, path=TUNING_CSV, steps=CONFIRM_STEPS, seed=BASE_SEED, count=3):
+def confirm(train, validation, candidates, path=TUNING_CSV, steps=CONFIRM_STEPS, seed=BASE_SEED, count=3,
+            kind="grid"):
     confirmed = []
     for best in distinct(candidates, count):
         row = run_trial(train, validation, best["momentum"], best["learning_rate"], best["schedule"],
                         best["batch_size"], steps, seed)
-        append_row(path, {**row, "kind": "grid"})
+        append_row(path, {**row, "kind": kind})
         confirmed.append(row)
         LOG.info("confirm %s", row)
     return confirmed
+
+
+def run_grid2(train, validation, path=TUNING_CSV, seed=BASE_SEED, kind="grid2"):
+    configure_threads()
+    rows = run_round(train, validation, TUNE_MOMENTUM, TUNE_RATES, TUNE_BATCHES, ("constant",), TUNE_STEPS, path,
+                     seed, kind)
+    for best in rank(rows)[:3]:
+        row = run_trial(train, validation, best["momentum"], best["learning_rate"], "step_decay",
+                        best["batch_size"], TUNE_STEPS, seed)
+        append_row(path, {**row, "kind": kind})
+        rows.append(row)
+        LOG.info("%s", row)
+    confirmed = confirm(train, validation, rows, path, seed=seed, kind=kind)
+    ranked = rank(confirmed)
+    return {"rows": rows, "confirmed": confirmed, "winner": ranked[0] if ranked else None,
+            "runner_up": ranked[1] if len(ranked) > 1 else None}
 
 
 def edge_status(row, rates, batches):
@@ -203,12 +226,13 @@ def resume(train, validation, path=TUNING_CSV, seed=BASE_SEED):
     return choose_optimizer(train, validation, candidates, path, seed)
 
 
-def run_lambda(train, validation, winner, path=TUNING_CSV, lams=LAMBDAS, steps=CONFIRM_STEPS, seed=BASE_SEED):
+def run_lambda(train, validation, winner, path=TUNING_CSV, lams=LAMBDAS, steps=CONFIRM_STEPS, seed=BASE_SEED,
+               kind="lambda"):
     rows = []
     for lam in lams:
         row = run_trial(train, validation, winner["momentum"], winner["learning_rate"], winner["schedule"],
                         winner["batch_size"], steps, seed, l2=lam)
-        append_row(path, {**row, "kind": "lambda", "lam": lam})
+        append_row(path, {**row, "kind": kind, "lam": lam})
         rows.append({**row, "lam": lam})
         LOG.info("lambda %s", row)
     best = sorted(finite(rows), key=lambda r: (round(r["validation_loss"], 6), -r["lam"]))[0]
@@ -243,14 +267,16 @@ def pilot_trial(settings, c_puct, sims, lam, path=TUNING_CSV, budget_s=0.1, seed
                         steps=settings["steps"], sims=sims, lr=settings["learning_rate"],
                         momentum=settings["momentum"], batch_size=settings["batch_size"],
                         schedule=settings["schedule"], c_puct=c_puct, seed=seed, l2=lam,
-                        log_path=RUNS_DIR / "tune_pilots_log.csv", info_path=RUNS_DIR / "tune_pilots_info.json")
+                        log_path=RUNS_DIR / "tune_pilots_log.csv", info_path=RUNS_DIR / "tune_pilots_info.json",
+                        liveness_patience=None)
     net = load_net(RUNS_DIR / name / f"it_{settings['iterations']}.pt", "cpu")
     score = score_against_random(net, make_openings(PILOT_GAMES, PILOT_SEED), budget_s, PILOT_SEED, c_puct)
     row = {"momentum": settings["momentum"], "learning_rate": settings["learning_rate"],
            "schedule": settings["schedule"], "batch_size": settings["batch_size"],
            "steps": settings["iterations"] * settings["steps"], "validation_loss": rows[-1]["validation_loss"],
            "seconds": round(time.perf_counter() - started, 1), "kind": "pilot", "c_puct": c_puct, "sims": sims,
-           "lam": lam, "pilot_score": score}
+           "lam": lam, "pilot_score": score, "value_std": rows[-1]["value_std"], "logit_std": rows[-1]["logit_std"],
+           "alive": is_alive(rows[-1])}
     append_row(path, row)
     LOG.info("pilot %s", row)
     return row
@@ -258,7 +284,8 @@ def pilot_trial(settings, c_puct, sims, lam, path=TUNING_CSV, budget_s=0.1, seed
 
 def choose_value(rows, reference, key):
     base = next(r for r in rows if r[key] == reference)
-    qualified = [r for r in rows if r[key] != reference and r["pilot_score"] >= base["pilot_score"] + QUALIFY_MARGIN - 1e-9]
+    qualified = [r for r in rows if r[key] != reference and r.get("alive", True)
+                 and r["pilot_score"] >= base["pilot_score"] + QUALIFY_MARGIN - 1e-9]
     if not qualified:
         return reference
     best = max(r["pilot_score"] for r in qualified)
@@ -274,8 +301,95 @@ def run_pilots(settings, lam, reference_c=3.0, reference_sims=100, path=TUNING_C
     return {"c_puct": c_puct, "sims": sims, "rows": rows + sims_rows[1:]}
 
 
+def run_veto(candidate, init_checkpoint, name, path=TUNING_CSV, iterations=3, games=40, steps=STEPS,
+             sims=100, c_puct=3.0, seed=BASE_SEED, l2=L2_LAMBDA):
+    started = time.perf_counter()
+    rows = run_training(run=name, iterations=iterations, games=games, steps=steps, sims=sims,
+                        lr=candidate["learning_rate"], momentum=candidate["momentum"],
+                        batch_size=candidate["batch_size"], schedule=candidate["schedule"], c_puct=c_puct, seed=seed,
+                        l2=l2, log_path=RUNS_DIR / "tune_veto_log.csv", info_path=RUNS_DIR / "tune_veto_info.json",
+                        liveness_patience=None, init_checkpoint=init_checkpoint)
+    alive = all(is_alive(r) for r in rows)
+    row = {"momentum": candidate["momentum"], "learning_rate": candidate["learning_rate"],
+           "schedule": candidate["schedule"], "batch_size": candidate["batch_size"], "steps": iterations * steps,
+           "validation_loss": rows[-1]["validation_loss"], "seconds": round(time.perf_counter() - started, 1),
+           "kind": "veto", "sims": sims, "c_puct": c_puct, "value_std": min(r["value_std"] for r in rows),
+           "logit_std": min(r["logit_std"] for r in rows), "alive": alive}
+    append_row(path, row)
+    LOG.info("veto %s", row)
+    return row, rows
+
+
+def choose_after_veto(winner, runner_up, winner_alive, runner_alive):
+    if winner_alive:
+        return winner
+    return runner_up if runner_up is not None and runner_alive else None
+
+
+def load_state(path):
+    return json.loads(path.read_text()) if path.exists() else {}
+
+
+def save_state(path, state):
+    path.write_text(json.dumps(state, indent=2))
+
+
+def clean(row):
+    return {k: v for k, v in row.items() if k in ("momentum", "learning_rate", "schedule", "batch_size", "steps",
+                                                    "validation_loss", "value_std", "logit_std", "alive", "lam")}
+
+
+def retune(stage, state_path=RUNS_DIR / "tune2.json", pilot_checkpoint=RUNS_DIR / "pilot" / "it_4.pt"):
+    state = load_state(state_path)
+    migrate(TUNING_CSV)
+    if stage == "grid2":
+        pilot = load_net(pilot_checkpoint, "cpu")
+        LOG.info("dataset 2 comes from the live pilot network %s, liveness %s", pilot_checkpoint, liveness(pilot))
+        data = build_dataset(cache=RUNS_DIR / "tune_dataset2.pt", net=pilot)
+        train, validation = prepare(data, pick_device())
+        result = run_grid2(train, validation)
+        state["grid2"] = {"winner": clean(result["winner"]),
+                          "runner_up": clean(result["runner_up"]) if result["runner_up"] else None,
+                          "confirmed": [clean(r) for r in result["confirmed"]]}
+    elif stage == "veto":
+        grid = state["grid2"]
+        out = {}
+        for label in ("winner", "runner_up"):
+            if grid[label] is None:
+                out[label] = None
+                continue
+            row, rows = run_veto(grid[label], pilot_checkpoint, f"veto_{label}")
+            out[label] = {"alive": row["alive"], "rows": rows}
+        chosen = choose_after_veto(grid["winner"], grid["runner_up"], bool(out["winner"] and out["winner"]["alive"]),
+                                   bool(out["runner_up"] and out["runner_up"]["alive"]))
+        state["veto"] = {"winner_alive": out["winner"]["alive"] if out["winner"] else None,
+                         "runner_up_alive": out["runner_up"]["alive"] if out["runner_up"] else None,
+                         "chosen": chosen}
+        LOG.info("veto result %s", state["veto"])
+    elif stage == "lambda":
+        data = build_dataset(cache=RUNS_DIR / "tune_dataset2.pt")
+        train, validation = prepare(data, pick_device())
+        best, rows = run_lambda(train, validation, state["veto"]["chosen"], kind="lambda2")
+        state["lambda"] = {"best": clean(best), "rows": [clean(r) for r in rows]}
+    elif stage == "pilots":
+        chosen = state["veto"]["chosen"]
+        settings = {"iterations": PILOT_ITERATIONS, "games": PILOT_SELFPLAY, "steps": PILOT_STEPS,
+                    "learning_rate": chosen["learning_rate"], "momentum": chosen["momentum"],
+                    "batch_size": chosen["batch_size"], "schedule": chosen["schedule"]}
+        result = run_pilots(settings, state["lambda"]["best"]["lam"])
+        state["pilots"] = {"c_puct": result["c_puct"], "sims": result["sims"],
+                           "rows": [{k: r[k] for k in ("c_puct", "sims", "validation_loss", "pilot_score", "alive",
+                                                       "value_std", "logit_std")} for r in result["rows"]]}
+    save_state(state_path, state)
+    LOG.info("%s done: %s", stage, state.get(stage if stage != "grid2" else "grid2"))
+    return state
+
+
 def main(stage="round1"):
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
+    if stage in ("grid2", "veto", "lambda", "pilots") and "--retune" in sys.argv:
+        retune(stage)
+        return
     device = pick_device()
     data = build_dataset(cache=RUNS_DIR / "tune_dataset.pt")
     train, validation = prepare(data, device)

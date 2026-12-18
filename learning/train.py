@@ -1,6 +1,7 @@
 import argparse
 import copy
 import csv
+import functools
 import json
 import logging
 import random
@@ -12,18 +13,56 @@ from pathlib import Path
 import torch
 
 import config
-from config import (BASE_SEED, BATCH_SIZE, C_PUCT, GAMES, ITERATIONS, L2_LAMBDA, LEARNING_RATE, MOMENTUM, RUN_INFO,
-                    RUNS_DIR, SCHEDULE, SIMS, STEPS, TRAINING_CSV, VALIDATION_SHARE, WINDOW)
-from learning.network import OthelloNet, configure_threads
+from config import (BASE_SEED, BATCH_SIZE, C_PUCT, GAMES, ITERATIONS, L2_LAMBDA, LEARNING_RATE, LIVE_LOGIT_STD,
+                    LIVE_PATIENCE, LIVE_VALUE_STD, MOMENTUM, PROBE_POSITIONS, PROBE_SEED, RUN_INFO, RUNS_DIR, SCHEDULE,
+                    SIMS, STEPS, TRAINING_CSV, VALIDATION_SHARE, WINDOW)
+from learning.network import OthelloNet, configure_threads, encode
 from learning.selfplay import generate_games
+from othello.board import Othello
 
 LOG = logging.getLogger(__name__)
+GAME = Othello()
 
-TRAINING_COLUMNS = ["run", "iteration", "games", "positions", "train_loss", "validation_loss", "seconds"]
+OLD_TRAINING_COLUMNS = ["run", "iteration", "games", "positions", "train_loss", "validation_loss", "seconds"]
+TRAINING_COLUMNS = OLD_TRAINING_COLUMNS + ["value_std", "logit_std"]
+
+
+class DeadNetworkError(RuntimeError):
+    pass
 
 
 def pick_device():
     return "cuda" if torch.cuda.is_available() else "cpu"
+
+
+@functools.lru_cache(maxsize=None)
+def probe_planes(count=PROBE_POSITIONS, seed=PROBE_SEED):
+    rng = random.Random(seed)
+    seen, states = set(), []
+    while len(states) < count:
+        state = GAME.initial
+        while GAME.actions(state) and len(states) < count:
+            key = (state.board, state.to_move)
+            if key not in seen and rng.random() < 0.2:
+                seen.add(key)
+                states.append(state)
+            state = GAME.result(state, rng.choice(GAME.actions(state)))
+    return torch.stack([encode(state) for state in states])
+
+
+def liveness(net, probe=None):
+    probe = probe_planes() if probe is None else probe
+    device = next(net.parameters()).device
+    was_training = net.training
+    net.eval()
+    with torch.no_grad():
+        logits, value = net(probe.to(device))
+    net.train(was_training)
+    return {"value_std": float(value.std()), "logit_std": float(logits.std(dim=0).mean())}
+
+
+def is_alive(stats, value_floor=LIVE_VALUE_STD, logit_floor=LIVE_LOGIT_STD):
+    return stats["value_std"] >= value_floor and stats["logit_std"] >= logit_floor
 
 
 def split_games(games, share=VALIDATION_SHARE, seed=BASE_SEED):
@@ -162,8 +201,21 @@ def write_run_info(path, run, device, settings):
         json.dump(info, handle, indent=2)
 
 
+def migrate_log(path):
+    if not path.exists() or path.stat().st_size == 0:
+        return
+    with open(path, newline="") as handle:
+        text = handle.read()
+    head, separator, rest = text.partition("\n")
+    ending = "\r" if head.endswith("\r") else ""
+    if head.rstrip("\r").split(",") == OLD_TRAINING_COLUMNS:
+        with open(path, "w", newline="") as handle:
+            handle.write(",".join(TRAINING_COLUMNS) + ending + separator + rest)
+
+
 def append_log(path, row):
     path.parent.mkdir(parents=True, exist_ok=True)
+    migrate_log(path)
     fresh = not path.exists() or path.stat().st_size == 0
     with open(path, "a", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=TRAINING_COLUMNS)
@@ -184,12 +236,14 @@ def write_done(path, run, rows, planned, reason, seconds):
 def run_training(run="run", iterations=ITERATIONS, games=GAMES, steps=STEPS, sims=SIMS, window=WINDOW,
                  lr=LEARNING_RATE, momentum=MOMENTUM, batch_size=BATCH_SIZE, schedule=SCHEDULE, c_puct=C_PUCT,
                  seed=BASE_SEED, log_path=TRAINING_CSV, run_dir=RUNS_DIR, info_path=RUN_INFO, l2=L2_LAMBDA,
-                 budget_s=None, done_path=None):
+                 budget_s=None, done_path=None, liveness_patience=LIVE_PATIENCE, init_checkpoint=None):
     run_started = time.perf_counter()
     configure_threads()
     device = pick_device()
     torch.manual_seed(seed)
     net = OthelloNet().to(device)
+    if init_checkpoint is not None:
+        net.load_state_dict(torch.load(init_checkpoint, map_location=device)["state_dict"])
     optimizer = make_optimizer(net, lr, momentum, l2)
     generator = torch.Generator().manual_seed(seed)
     replay = Replay(window)
@@ -201,6 +255,7 @@ def run_training(run="run", iterations=ITERATIONS, games=GAMES, steps=STEPS, sim
     LOG.info("run %s on %s", run, device)
     rows = []
     reason = "complete"
+    dead_streak = 0
     for iteration in range(1, iterations + 1):
         started = time.perf_counter()
         if budget_s is not None and rows:
@@ -217,15 +272,27 @@ def run_training(run="run", iterations=ITERATIONS, games=GAMES, steps=STEPS, sim
         train_loss = train_steps(net, optimizer, replay, steps, batch_size, generator, lr, schedule,
                                  step_offset=(iteration - 1) * steps, total_steps=iterations * steps)
         val_loss = validation_loss(net, *stack_games(held_out, device))
+        stats = liveness(net)
         save_checkpoint(run_dir / run / f"it_{iteration}.pt", net, iteration)
         row = {"run": run, "iteration": iteration, "games": games,
                "positions": sum(g["planes"].shape[0] for g in batch), "train_loss": round(train_loss, 5),
-               "validation_loss": round(val_loss, 5), "seconds": round(time.perf_counter() - started, 2)}
+               "validation_loss": round(val_loss, 5), "seconds": round(time.perf_counter() - started, 2),
+               "value_std": round(stats["value_std"], 5), "logit_std": round(stats["logit_std"], 5)}
         append_log(log_path, row)
         rows.append(row)
         LOG.info("%s", row)
+        dead_streak = 0 if is_alive(stats) else dead_streak + 1
+        if liveness_patience is not None and dead_streak >= liveness_patience:
+            reason = "dead"
+            LOG.error("network is dead after iteration %d: value std %.5f, logit std %.5f", iteration,
+                      stats["value_std"], stats["logit_std"])
+            break
     write_done(done_path or run_dir / run / "done.json", run, rows, iterations, reason,
                time.perf_counter() - run_started)
+    if reason == "dead":
+        raise DeadNetworkError(f"run {run} stopped at iteration {rows[-1]['iteration']}: the network gives nearly "
+                               f"the same output for every position (value std {rows[-1]['value_std']}, "
+                               f"logit std {rows[-1]['logit_std']})")
     return rows
 
 

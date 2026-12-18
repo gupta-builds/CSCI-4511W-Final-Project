@@ -75,6 +75,29 @@ def round_robin_pairings():
     return list(itertools.combinations(AGENT_LABELS, 2))
 
 
+def learned_pairings():
+    return [pair for pair in round_robin_pairings() if "learned" in pair]
+
+
+def opening_counts(path, pairings):
+    names = {f"{a}_vs_{b}" for a, b in pairings}
+    counts = {}
+    for key in played_keys(path):
+        if key[0] in names:
+            counts[key[1]] = counts.get(key[1], 0) + 1
+    return counts
+
+
+def completed_openings(path, pairings):
+    need = 2 * len(pairings)
+    return sum(1 for count in opening_counts(path, pairings).values() if count >= need)
+
+
+def partial_openings(path, pairings):
+    need = 2 * len(pairings)
+    return sum(1 for count in opening_counts(path, pairings).values() if 0 < count < need)
+
+
 def build_agents(checkpoint, c_puct=C_PUCT):
     net = load_net(checkpoint, "cpu")
     agents = [RandomAgent(), GreedyAgent(), MctsAgent(), AlphaBetaAgent(disc_difference, "ab_disc"),
@@ -164,7 +187,7 @@ def main(argv=None):
     parser.add_argument("--budget", type=float, default=BUDGET_S)
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
-    checkpoint = args.checkpoint or latest_checkpoint(RUNS_DIR / "final")
+    checkpoint = args.checkpoint or latest_checkpoint(RUNS_DIR / "v2")
     if args.block == "round_robin":
         run_round_robin(args.out, checkpoint, SMOKE_OPENINGS if args.smoke else N_OPENINGS, args.budget)
     elif args.block == "ablations":

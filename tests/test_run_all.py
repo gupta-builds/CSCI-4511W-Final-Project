@@ -17,6 +17,8 @@ from learning.train import save_checkpoint
 
 START = datetime(2026, 12, 18, 5, 0, 0)
 TINY = 0.002
+LIVE = {"value_std": 0.5, "logit_std": 0.2}
+DEAD = {"value_std": 0.0, "logit_std": 0.0}
 
 
 class Clock:
@@ -41,6 +43,7 @@ def make_options(tmp_path, **overrides):
 def make_driver(tmp_path, clock=None, **kwargs):
     clock = clock or Clock()
     options = kwargs.pop("options", None) or make_options(tmp_path)
+    kwargs.setdefault("live_fn", lambda path: LIVE)
     driver = Driver(options, clock=clock, sleep=clock.sleep, load=lambda: 12.0, **kwargs)
     driver.runs_dir = tmp_path / "runs"
     driver.runs_dir.mkdir(exist_ok=True)
@@ -213,6 +216,34 @@ def test_a_final_checkpoint_that_does_not_beat_random_stops_the_chain_with_a_cle
     assert not (tmp_path / "out" / "DONE").exists()
 
 
+def test_a_dead_final_checkpoint_stops_the_chain_even_with_a_score_above_half(tmp_path, checkpoints):
+    options = make_options(tmp_path, final_ckpt=checkpoints[0], seed2_ckpt=checkpoints[1])
+    driver = make_driver(tmp_path, options=options, score_fn=lambda *a, **k: 0.9, live_fn=lambda path: DEAD)
+    assert driver.run() == 3
+    saved = json.loads((tmp_path / "out" / "status.json").read_text())
+    assert saved["state"] == "failed" and "G3 failed" in saved["last_error"] and "dead" in saved["last_error"]
+    assert saved["g3"]["final"]["alive"] is False and saved["g3"]["final"]["score"] == 0.9
+    assert "round_robin" not in saved["finished"]
+
+
+def test_a_dead_second_seed_only_drops_variant_a(tmp_path, checkpoints):
+    options = make_options(tmp_path, final_ckpt=checkpoints[0], seed2_ckpt=checkpoints[1])
+    live = {str(checkpoints[0]): LIVE, str(checkpoints[1]): DEAD}
+    driver = make_driver(tmp_path, options=options, score_fn=lambda *a, **k: 0.9,
+                         live_fn=lambda path: live[str(path)])
+    driver.stage_wait_training()
+    driver.stage_g3_check()
+    assert driver.status["seed2_checkpoint"] is None and driver.settings()["cross_variant_a"] is False
+    assert driver.status["g3"]["final"]["alive"] is True and driver.status["g3"]["seed2"]["alive"] is False
+
+
+def test_the_real_liveness_check_reads_the_checkpoint(tmp_path, checkpoints):
+    options = make_options(tmp_path, final_ckpt=checkpoints[0])
+    driver = Driver(options, clock=Clock(), sleep=Clock().sleep, load=lambda: 12.0)
+    stats = driver.checkpoint_liveness(checkpoints[0])
+    assert set(stats) == {"value_std", "logit_std"} and stats["logit_std"] > 0
+
+
 def test_a_second_seed_that_does_not_beat_random_only_drops_variant_a(tmp_path, checkpoints):
     options = make_options(tmp_path, final_ckpt=checkpoints[0], seed2_ckpt=checkpoints[1])
     scores = iter([0.8, 0.3])
@@ -352,3 +383,33 @@ def test_a_run_with_no_pid_but_fresh_output_is_still_treated_as_training(tmp_pat
     driver.sleep = sleep
     driver.stage_wait_training()
     assert len(ticks) == 2
+
+
+def test_a_cut_round_robin_stops_only_at_an_opening_boundary_of_the_learned_games(tmp_path, small_round_robin):
+    driver = make_driver(tmp_path)
+    hand = [p for p in runners.round_robin_pairings() if "learned" not in p]
+    write_games(driver.games_path, 5, hand)
+    learned = runners.learned_pairings()
+    assert learned == [("greedy", "learned")]
+    assert runners.completed_openings(driver.games_path, learned) == 0
+    assert runners.partial_openings(driver.games_path, learned) == 0
+    with open(driver.games_path, "a") as handle:
+        handle.write(",".join(["greedy_vs_learned", "0", "greedy", "learned", "greedy"] + ["0"] * 13) + "\n")
+    assert runners.partial_openings(driver.games_path, learned) == 1
+    assert runners.completed_openings(driver.games_path, learned) == 0
+    with open(driver.games_path, "a") as handle:
+        handle.write(",".join(["greedy_vs_learned", "0", "learned", "greedy", "greedy"] + ["0"] * 13) + "\n")
+    assert runners.partial_openings(driver.games_path, learned) == 0
+    assert runners.completed_openings(driver.games_path, learned) == 1
+
+
+def test_the_prefix_rung_waits_for_one_finished_opening_of_learned_games(tmp_path, small_round_robin):
+    driver = make_driver(tmp_path)
+    hand = [p for p in runners.round_robin_pairings() if "learned" not in p]
+    write_games(driver.games_path, 5, hand)
+    driver.status["rates"] = {"round_robin": 10000.0, "ablations": 10000.0, "cross_inference": 10000.0}
+    driver.check_ladder("round_robin")
+    assert [r["rung"] for r in driver.status["rungs"]] == [1, 2]
+    write_games(driver.games_path, 1, runners.learned_pairings())
+    driver.check_ladder("round_robin")
+    assert [r["rung"] for r in driver.status["rungs"]] == [1, 2, 3]

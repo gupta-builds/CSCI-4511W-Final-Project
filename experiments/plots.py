@@ -84,18 +84,23 @@ def elo_chart(elo_csv, path):
     plt.close(figure)
 
 
-def make_figures(results_dir=RESULTS_DIR, training_csv=TRAINING_CSV, run="final", report_dir=REPORT_DIR):
+def make_figures(results_dir=RESULTS_DIR, training_csv=TRAINING_CSV, run="v2", report_dir=REPORT_DIR):
     folder = Path(report_dir) / "figures"
     training_curves(training_csv, run, folder / "training_loss.pdf")
     elo_chart(Path(results_dir) / "elo.csv", folder / "elo.pdf")
-    return list(FIGURE_NAMES)
+    names = list(FIGURE_NAMES)
+    first_run = Path(results_dir) / "run1" / "training_log.csv"
+    if first_run.exists():
+        training_curves(first_run, "final", folder / "training_loss_run1.pdf")
+        names.append("training_loss_run1")
+    return names
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("--results", type=Path, default=RESULTS_DIR)
     parser.add_argument("--training-log", type=Path, default=TRAINING_CSV)
-    parser.add_argument("--run", default="final")
+    parser.add_argument("--run", default="v2")
     parser.add_argument("--report", type=Path, default=REPORT_DIR)
     args = parser.parse_args(argv)
     for name in make_figures(args.results, args.training_log, args.run, args.report):

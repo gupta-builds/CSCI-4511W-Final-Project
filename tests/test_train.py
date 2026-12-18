@@ -7,8 +7,9 @@ import torch
 from config import BASE_SEED
 from learning.network import OthelloNet, encode
 from learning.selfplay import generate_games
-from learning.train import (Replay, data_loss, learning_rate, load_net, make_optimizer, run_training, split_games,
-                            stack_games, train_steps, validation_loss)
+from learning.train import (DeadNetworkError, Replay, data_loss, is_alive, learning_rate, liveness, load_net,
+                            make_optimizer, migrate_log, probe_planes, run_training, split_games, stack_games,
+                            train_steps, validation_loss)
 from othello.board import Othello
 
 GAME = Othello()
@@ -95,11 +96,12 @@ def test_run_training_on_tiny_settings(tmp_path):
     log = tmp_path / "log.csv"
     info = tmp_path / "info.json"
     rows = run_training(run="tiny", iterations=2, games=2, steps=3, sims=4, window=1000, batch_size=16,
-                        log_path=log, run_dir=tmp_path / "runs", info_path=info)
+                        log_path=log, run_dir=tmp_path / "runs", info_path=info, liveness_patience=None)
     assert [r["iteration"] for r in rows] == [1, 2]
     written = list(csv.DictReader(open(log)))
     assert list(written[0].keys()) == ["run", "iteration", "games", "positions", "train_loss", "validation_loss",
-                                       "seconds"]
+                                       "seconds", "value_std", "logit_std"]
+    assert all(float(r["value_std"]) >= 0 and float(r["logit_std"]) >= 0 for r in written)
     assert len(written) == 2 and all(float(r["validation_loss"]) > 0 for r in written)
     for k in (1, 2):
         assert (tmp_path / "runs" / "tiny" / f"it_{k}.pt").exists()
@@ -146,7 +148,7 @@ def test_budget_stops_the_run_and_writes_the_marker(tmp_path):
 def test_a_finished_run_writes_a_complete_marker(tmp_path):
     run_training(run="full", iterations=2, games=2, steps=3, sims=4, window=1000, batch_size=16,
                  log_path=tmp_path / "log.csv", run_dir=tmp_path / "runs", info_path=tmp_path / "info.json",
-                 budget_s=3600, seed=BASE_SEED + 7)
+                 budget_s=3600, seed=BASE_SEED + 7, liveness_patience=None)
     marker = json.load(open(tmp_path / "runs" / "full" / "done.json"))
     assert marker["reason"] == "complete" and marker["iterations_done"] == 2
     assert marker["final_checkpoint"] == "it_2.pt"
@@ -163,3 +165,107 @@ def test_main_reads_seed_log_info_and_budget(monkeypatch, tmp_path):
     train.main()
     assert seen["run"] == "second" and seen["seed"] == 9 and seen["budget_s"] == 1800
     assert seen["log_path"] == tmp_path / "l.csv" and seen["info_path"] == tmp_path / "i.json"
+
+
+def constant_net():
+    net = OthelloNet().eval()
+    for parameter in net.parameters():
+        torch.nn.init.zeros_(parameter)
+    return net
+
+
+def test_the_probe_set_is_fixed_and_has_distinct_positions():
+    first = probe_planes()
+    second = probe_planes()
+    assert first.shape == (400, 4, 6, 6) and first is second
+    assert len({tuple(p.flatten().tolist()) for p in first}) == 400
+    assert not torch.equal(first, probe_planes(400, 99))
+
+
+def test_liveness_tells_a_constant_network_from_a_varying_one():
+    dead = liveness(constant_net())
+    assert dead["value_std"] == 0.0 and dead["logit_std"] == 0.0 and not is_alive(dead)
+    torch.manual_seed(BASE_SEED)
+    varying = OthelloNet()
+    varying.train()
+    stats = liveness(varying)
+    assert varying.training
+    assert stats["logit_std"] > 0 and stats["value_std"] > 0
+
+
+def test_is_alive_needs_both_thresholds():
+    assert is_alive({"value_std": 0.6, "logit_std": 0.2})
+    assert not is_alive({"value_std": 0.04, "logit_std": 0.2})
+    assert not is_alive({"value_std": 0.6, "logit_std": 0.009})
+    assert not is_alive({"value_std": float("nan"), "logit_std": 0.2})
+
+
+def run_with_stats(tmp_path, monkeypatch, sequence, **kwargs):
+    from learning import train
+
+    stats = iter(sequence)
+    monkeypatch.setattr(train, "liveness", lambda net, probe=None: next(stats))
+    return run_training(run="guard", iterations=len(sequence), games=2, steps=2, sims=3, window=1000, batch_size=8,
+                        log_path=tmp_path / "log.csv", run_dir=tmp_path / "runs", info_path=tmp_path / "info.json",
+                        **kwargs)
+
+
+DEAD = {"value_std": 0.0, "logit_std": 0.0}
+LIVE = {"value_std": 0.5, "logit_std": 0.2}
+
+
+def test_two_dead_iterations_in_a_row_stop_the_run_with_a_clear_error(tmp_path, monkeypatch):
+    with pytest.raises(DeadNetworkError, match="same output for every position"):
+        run_with_stats(tmp_path, monkeypatch, [LIVE, DEAD, DEAD, LIVE])
+    written = list(csv.DictReader(open(tmp_path / "log.csv")))
+    assert len(written) == 3 and float(written[-1]["value_std"]) == 0.0
+    marker = json.load(open(tmp_path / "runs" / "guard" / "done.json"))
+    assert marker["reason"] == "dead" and marker["iterations_done"] == 3
+
+
+def test_one_dead_iteration_between_live_ones_does_not_stop_the_run(tmp_path, monkeypatch):
+    rows = run_with_stats(tmp_path, monkeypatch, [DEAD, LIVE, DEAD, LIVE])
+    assert len(rows) == 4
+
+
+def test_a_value_below_its_threshold_alone_counts_as_dead(tmp_path, monkeypatch):
+    low_value = {"value_std": 0.049, "logit_std": 0.3}
+    low_logit = {"value_std": 0.5, "logit_std": 0.009}
+    with pytest.raises(DeadNetworkError):
+        run_with_stats(tmp_path, monkeypatch, [low_value, low_logit])
+
+
+def test_the_guard_can_be_switched_off_for_diagnosis(tmp_path, monkeypatch):
+    rows = run_with_stats(tmp_path, monkeypatch, [DEAD, DEAD, DEAD], liveness_patience=None)
+    assert len(rows) == 3
+
+
+def test_a_log_with_the_old_header_stays_readable_after_new_rows_are_appended(tmp_path):
+    from learning.train import append_log
+
+    path = tmp_path / "log.csv"
+    path.write_text("run,iteration,games,positions,train_loss,validation_loss,seconds\r\nold,1,10,320,1.5,2.5,9.0\r\n",
+                    newline="")
+    migrate_log(path)
+    append_log(path, {"run": "new", "iteration": 1, "games": 4, "positions": 100, "train_loss": 1.0,
+                      "validation_loss": 2.0, "seconds": 3.0, "value_std": 0.4, "logit_std": 0.1})
+    rows = list(csv.DictReader(open(path)))
+    assert [r["run"] for r in rows] == ["old", "new"]
+    assert rows[0]["validation_loss"] == "2.5" and rows[0]["value_std"] is None
+    assert rows[1]["value_std"] == "0.4" and list(rows[1].keys())[-2:] == ["value_std", "logit_std"]
+
+
+def test_a_warm_start_loads_the_given_checkpoint(tmp_path):
+    from learning.train import save_checkpoint
+
+    torch.manual_seed(5)
+    source = OthelloNet()
+    save_checkpoint(tmp_path / "start.pt", source, 4)
+    rows = run_training(run="warm", iterations=1, games=2, steps=0, sims=3, window=1000, batch_size=8, lr=0.0,
+                        log_path=tmp_path / "log.csv", run_dir=tmp_path / "runs", info_path=tmp_path / "info.json",
+                        init_checkpoint=tmp_path / "start.pt", liveness_patience=None)
+    warmed = load_net(tmp_path / "runs" / "warm" / "it_1.pt")
+    expected = liveness(source)
+    assert rows[0]["value_std"] == pytest.approx(expected["value_std"], abs=1e-4)
+    assert rows[0]["logit_std"] == pytest.approx(expected["logit_std"], abs=1e-4)
+    assert isinstance(warmed, OthelloNet)

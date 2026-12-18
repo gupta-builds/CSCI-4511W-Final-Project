@@ -1,0 +1,143 @@
+\documentclass{article}
+\usepackage[utf8]{inputenc}
+\usepackage{geometry}
+\geometry{
+ letterpaper,
+ margin=1in,
+}
+\setlength{\headheight}{12.5pt}
+\setlength{\emergencystretch}{3em}
+\usepackage{titling}
+\usepackage[hidelinks]{hyperref}
+\usepackage{xurl}
+\usepackage{graphicx}
+\usepackage{needspace}
+
+\title{Mini-AlphaZero for 6$\times$6 Othello}
+\author{Anant Gupta}
+
+\usepackage{fancyhdr}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\thetitle}
+\fancyhead[R]{\theauthor}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\fancypagestyle{plain}{%
+    \fancyhf{}
+    \fancyhead[L]{\thetitle}
+    \fancyhead[R]{\theauthor}
+    \fancyfoot[C]{\thepage}
+    \renewcommand{\headrulewidth}{0.4pt}
+}
+\renewcommand{\thesection}{\arabic{section}.}
+\makeatletter
+\renewcommand\section{\@startsection{section}{1}{\z@}%
+  {-2.5ex \@plus -0.8ex \@minus -.2ex}%
+  {1.2ex \@plus .2ex}%
+  {\normalfont\large\bfseries}}
+\def\@maketitle{%
+  \newpage
+  \null
+  \vskip 1em%
+    \begin{center}
+    {\LARGE \@title \par}
+    \vskip 1em
+    {\large \@author \par}
+    \vskip 0.3em
+    {\normalsize CSCI 4511W \par}
+    \end{center}
+  \par
+  \vskip 1em}
+\makeatother
+
+\begin{document}
+
+\maketitle
+
+\section*{Abstract}
+
+% abstract text
+
+\section{Introduction}
+
+\footnote{}
+% introduction text
+
+\section{Background and Related Work}
+
+% background text
+
+\section{Problem Statement}
+
+% problem statement text
+
+\section{Methods}
+
+% methods text
+
+\section{Experiment and Results}
+
+% design text
+
+\begin{table}[ht]
+  \centering
+  \input{tables/timing.tex}
+  \caption{}
+  \label{tab:timing}
+\end{table}
+
+\begin{table}[ht]
+  \centering
+  \input{tables/round_robin.tex}
+  \caption{}
+  \label{tab:round_robin}
+\end{table}
+
+\begin{table}[ht]
+  \centering
+  \input{tables/elo.tex}
+  \caption{}
+  \label{tab:elo}
+\end{table}
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=.8\linewidth]{figures/elo.pdf}
+  \caption{}
+  \label{fig:elo}
+\end{figure}
+
+\begin{table}[ht]
+  \centering
+  \input{tables/ablations.tex}
+  \caption{}
+  \label{tab:ablations}
+\end{table}
+
+\begin{table}[ht]
+  \centering
+  \input{tables/cross_inference.tex}
+  \caption{}
+  \label{tab:cross_inference}
+\end{table}
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=.8\linewidth]{figures/training_loss.pdf}
+  \caption{}
+  \label{fig:training_loss}
+\end{figure}
+
+% analysis text
+
+\section{Conclusion}
+
+% conclusion text
+
+\needspace{0.7\textheight}
+\renewcommand{\refname}{7.\quad References}
+\bibliographystyle{plainurl}
+\bibliography{citations}
+
+\end{document}

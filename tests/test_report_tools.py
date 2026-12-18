@@ -143,3 +143,46 @@ def test_elo_chart_handles_a_degenerate_interval(tmp_path):
                enumerate(LADDER)])
     elo_chart(path, tmp_path / "chart.pdf")
     assert (tmp_path / "chart.pdf").stat().st_size > 1000
+
+
+SKELETON = __import__("pathlib").Path(__file__).resolve().parent.parent / "report"
+HEADINGS = ["Abstract", "Introduction", "Background and Related Work", "Problem Statement", "Methods",
+            "Experiment and Results", "Conclusion"]
+
+
+def test_the_skeleton_has_the_eight_headings_in_order_and_the_author_name():
+    import re
+    text = (SKELETON / "main.tex").read_text(encoding="utf-8")
+    body = text.split("\\begin{document}")[1]
+    assert re.findall(r"\\section\*?\{([^}]+)\}", body) == HEADINGS
+    assert re.findall(r"\\renewcommand\{\\refname\}\{\d\.\\quad ([^}]+)\}", body) == ["References"]
+    assert text.index("\\section{Conclusion}") < text.index("\\renewcommand{\\refname}{7.\\quad References}")
+    assert "\\bibliographystyle{plainurl}" in text and "\\bibliography{citations}" in text
+    assert "\\author{Anant Gupta}" in text and "\\usepackage{xurl}" in text
+    assert text.count("\\footnote{}") == 1
+    assert "\u2014" not in text and "[?]" not in text
+
+
+def test_every_input_and_figure_in_the_skeleton_exists_once_the_files_are_generated(tmp_path):
+    import re
+    results, timing, log = results_folder(tmp_path, full_rows())
+    report = tmp_path / "report"
+    make_tables(results, timing, report)
+    make_figures(results, log, "final", report)
+    text = (SKELETON / "main.tex").read_text(encoding="utf-8")
+    inputs = re.findall(r"\\input\{([^}]+)\}", text)
+    figures = re.findall(r"\\includegraphics(?:\[[^\]]*\])?\{([^}]+)\}", text)
+    assert sorted(inputs) == sorted(f"tables/{name}.tex" for name in TABLE_NAMES)
+    assert sorted(figures) == sorted(f"figures/{name}.pdf" for name in FIGURE_NAMES)
+    for path in inputs + figures:
+        assert (report / path).exists(), path
+
+
+def test_every_cite_key_exists_in_the_bibliography_and_the_entries_are_unchanged_in_form():
+    import re
+    text = (SKELETON / "main.tex").read_text(encoding="utf-8")
+    bib = (SKELETON / "citations.bib").read_text(encoding="utf-8")
+    keys = set(re.findall(r"^@\w+\{([^,]+),", bib, flags=re.M | re.I))
+    cited = {k.strip() for group in re.findall(r"\\cite[^{]*\{([^}]+)\}", text) for k in group.split(",")}
+    assert cited <= keys
+    assert len(keys) == 10 and "russell2020aima" in keys

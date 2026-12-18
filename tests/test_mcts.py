@@ -14,7 +14,7 @@ CLEAR_BEST = ((-1, -1, -1, -1, 1, 1, 0, 1, 1, -1, 1, 1, 0, 1, 1, -1, 1, -1, 1, 0
                -1, -1, -1, 0, -1, 1, 1, 1, 1), BLACK)
 
 
-def test_ucb1_matches_the_worked_discussion_example():
+def test_ucb1_matches_hand_computed_values():
     assert ucb1(0, 4, 7, math.sqrt(2)) == pytest.approx(0.986, abs=0.001)
     assert ucb1(2, 3, 7, math.sqrt(2)) == pytest.approx(1.806, abs=0.001)
 

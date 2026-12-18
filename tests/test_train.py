@@ -129,3 +129,37 @@ def test_dirty_flag_follows_git_status(monkeypatch):
 
     monkeypatch.setattr(subprocess, "run", fail)
     assert train.tree_is_dirty() is True
+
+
+def test_budget_stops_the_run_and_writes_the_marker(tmp_path):
+    rows = run_training(run="cut", iterations=5, games=2, steps=3, sims=4, window=1000, batch_size=16,
+                        log_path=tmp_path / "log.csv", run_dir=tmp_path / "runs", info_path=tmp_path / "info.json",
+                        budget_s=0.001)
+    assert len(rows) == 1
+    marker = json.load(open(tmp_path / "runs" / "cut" / "done.json"))
+    assert marker["reason"] == "budget" and marker["iterations_done"] == 1 and marker["iterations_planned"] == 5
+    assert marker["final_checkpoint"] == "it_1.pt"
+    assert (tmp_path / "runs" / "cut" / "it_1.pt").exists()
+    assert json.load(open(tmp_path / "info.json"))["settings"]["budget_s"] == 0.001
+
+
+def test_a_finished_run_writes_a_complete_marker(tmp_path):
+    run_training(run="full", iterations=2, games=2, steps=3, sims=4, window=1000, batch_size=16,
+                 log_path=tmp_path / "log.csv", run_dir=tmp_path / "runs", info_path=tmp_path / "info.json",
+                 budget_s=3600, seed=BASE_SEED + 7)
+    marker = json.load(open(tmp_path / "runs" / "full" / "done.json"))
+    assert marker["reason"] == "complete" and marker["iterations_done"] == 2
+    assert marker["final_checkpoint"] == "it_2.pt"
+    assert json.load(open(tmp_path / "info.json"))["settings"]["seed"] == BASE_SEED + 7
+
+
+def test_main_reads_seed_log_info_and_budget(monkeypatch, tmp_path):
+    from learning import train
+
+    seen = {}
+    monkeypatch.setattr(train, "run_training", lambda **kw: seen.update(kw))
+    monkeypatch.setattr("sys.argv", ["train", "second", "--seed", "9", "--log", str(tmp_path / "l.csv"),
+                                     "--info", str(tmp_path / "i.json"), "--budget-hours", "0.5"])
+    train.main()
+    assert seen["run"] == "second" and seen["seed"] == 9 and seen["budget_s"] == 1800
+    assert seen["log_path"] == tmp_path / "l.csv" and seen["info_path"] == tmp_path / "i.json"

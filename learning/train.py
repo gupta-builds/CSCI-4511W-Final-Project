@@ -1,3 +1,4 @@
+import argparse
 import copy
 import csv
 import json
@@ -6,6 +7,7 @@ import random
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 import torch
 
@@ -170,9 +172,20 @@ def append_log(path, row):
         writer.writerow(row)
 
 
+def write_done(path, run, rows, planned, reason, seconds):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    last = rows[-1]["iteration"] if rows else 0
+    marker = {"run": run, "reason": reason, "iterations_done": len(rows), "iterations_planned": planned,
+              "final_checkpoint": f"it_{last}.pt" if rows else None, "seconds": round(seconds, 1)}
+    with open(path, "w") as handle:
+        json.dump(marker, handle, indent=2)
+
+
 def run_training(run="run", iterations=ITERATIONS, games=GAMES, steps=STEPS, sims=SIMS, window=WINDOW,
                  lr=LEARNING_RATE, momentum=MOMENTUM, batch_size=BATCH_SIZE, schedule=SCHEDULE, c_puct=C_PUCT,
-                 seed=BASE_SEED, log_path=TRAINING_CSV, run_dir=RUNS_DIR, info_path=RUN_INFO, l2=L2_LAMBDA):
+                 seed=BASE_SEED, log_path=TRAINING_CSV, run_dir=RUNS_DIR, info_path=RUN_INFO, l2=L2_LAMBDA,
+                 budget_s=None, done_path=None):
+    run_started = time.perf_counter()
     configure_threads()
     device = pick_device()
     torch.manual_seed(seed)
@@ -183,12 +196,19 @@ def run_training(run="run", iterations=ITERATIONS, games=GAMES, steps=STEPS, sim
     held_out = []
     settings = {"iterations": iterations, "games": games, "steps": steps, "sims": sims, "window": window,
                 "learning_rate": lr, "momentum": momentum, "batch_size": batch_size, "schedule": schedule,
-                "c_puct": c_puct, "l2": l2}
+                "c_puct": c_puct, "l2": l2, "seed": seed, "budget_s": budget_s}
     write_run_info(info_path, run, device, settings)
     LOG.info("run %s on %s", run, device)
     rows = []
+    reason = "complete"
     for iteration in range(1, iterations + 1):
         started = time.perf_counter()
+        if budget_s is not None and rows:
+            last = rows[-1]["seconds"]
+            if started - run_started + last > budget_s:
+                reason = "budget"
+                LOG.info("stopping before iteration %d: the budget of %.0f s would be passed", iteration, budget_s)
+                break
         play_net = copy.deepcopy(net).to("cpu").eval()
         batch = generate_games(play_net, games, seed + 1000 * iteration, sims, c_puct)
         train_games, validation_games = split_games(batch, VALIDATION_SHARE, seed + iteration)
@@ -204,12 +224,22 @@ def run_training(run="run", iterations=ITERATIONS, games=GAMES, steps=STEPS, sim
         append_log(log_path, row)
         rows.append(row)
         LOG.info("%s", row)
+    write_done(done_path or run_dir / run / "done.json", run, rows, iterations, reason,
+               time.perf_counter() - run_started)
     return rows
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("run", nargs="?", default="run")
+    parser.add_argument("--seed", type=int, default=BASE_SEED)
+    parser.add_argument("--log", type=Path, default=TRAINING_CSV)
+    parser.add_argument("--info", type=Path, default=RUN_INFO)
+    parser.add_argument("--budget-hours", type=float, default=None)
+    args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
-    run_training(run=sys.argv[1] if len(sys.argv) > 1 else "run")
+    budget = None if args.budget_hours is None else args.budget_hours * 3600
+    run_training(run=args.run, seed=args.seed, log_path=args.log, info_path=args.info, budget_s=budget)
 
 
 if __name__ == "__main__":

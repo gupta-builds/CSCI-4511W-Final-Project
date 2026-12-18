@@ -14,6 +14,30 @@ CHANNELS = 32
 BLOCKS   = 2
 MAX_SIMS = 10000
 
+SIMS               = 100
+DIRICHLET_ALPHA    = 1.0
+DIRICHLET_FRACTION = 0.25
+TEMPERATURE_PLIES  = 8
+VALIDATION_SHARE   = 0.10
+TORCH_THREADS      = 1
+
+LEARNING_RATE = 0.2
+MOMENTUM      = 0.95
+BATCH_SIZE    = 128
+SCHEDULE      = "step_decay"
+L2_LAMBDA     = 1e-4
+WINDOW        = 20000
+ITERATIONS    = 4
+GAMES         = 10
+STEPS         = 50
+
+TUNE_GAMES     = 100
+TUNE_SIMS      = 50
+TUNE_STEPS     = 300
+TUNE_MOMENTUM  = (0.0, 0.5, 0.9, 0.95, 0.99)
+TUNE_RATES     = (0.2, 0.1, 0.05, 0.02, 0.01)
+TUNE_BATCHES   = (128, 256, 512)
+
 E3_MOBILITY_WEIGHT = 0.5
 E3_CORNER_WEIGHT   = 0.5
 
@@ -22,6 +46,10 @@ RESULTS_DIR = PROJECT_DIR / "results"
 GAMES_CSV   = RESULTS_DIR / "games.csv"
 OPENINGS_CSV = RESULTS_DIR / "openings.csv"
 TIMING_CSV   = RESULTS_DIR / "timing.csv"
+TUNING_CSV   = RESULTS_DIR / "tuning.csv"
+TRAINING_CSV = RESULTS_DIR / "training_log.csv"
+RUN_INFO     = RESULTS_DIR / "run_info.json"
+RUNS_DIR     = PROJECT_DIR / "runs"
 
 AGENT_LABELS = {
     "random":      "Random",

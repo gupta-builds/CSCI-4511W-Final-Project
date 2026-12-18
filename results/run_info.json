@@ -1,0 +1,71 @@
+{
+  "run": "pilot",
+  "commit": "3c212981b064fd34f65c87d10a2959a0d515d8e5",
+  "python": "3.12.14",
+  "torch": "2.14.1+cu130",
+  "device": "cuda",
+  "base_seed": 4511,
+  "settings": {
+    "iterations": 4,
+    "games": 10,
+    "steps": 50,
+    "sims": 100,
+    "window": 20000,
+    "learning_rate": 0.2,
+    "momentum": 0.95,
+    "batch_size": 128,
+    "schedule": "step_decay",
+    "c_puct": 3.0
+  },
+  "constants": {
+    "BASE_SEED": 4511,
+    "BUDGET_S": 0.1,
+    "UCB_C": 1.4142135623730951,
+    "OVERRUN_TOLERANCE": 0.1,
+    "N_OPENINGS": 100,
+    "OPENING_PLACEMENTS": 4,
+    "C_PUCT": 3.0,
+    "CHANNELS": 32,
+    "BLOCKS": 2,
+    "MAX_SIMS": 10000,
+    "SIMS": 100,
+    "DIRICHLET_ALPHA": 1.0,
+    "DIRICHLET_FRACTION": 0.25,
+    "TEMPERATURE_PLIES": 8,
+    "VALIDATION_SHARE": 0.1,
+    "TORCH_THREADS": 1,
+    "LEARNING_RATE": 0.2,
+    "MOMENTUM": 0.95,
+    "BATCH_SIZE": 128,
+    "SCHEDULE": "step_decay",
+    "L2_LAMBDA": 0.0001,
+    "WINDOW": 20000,
+    "ITERATIONS": 4,
+    "GAMES": 10,
+    "STEPS": 50,
+    "TUNE_GAMES": 100,
+    "TUNE_SIMS": 50,
+    "TUNE_STEPS": 300,
+    "TUNE_MOMENTUM": [
+      0.0,
+      0.5,
+      0.9,
+      0.95,
+      0.99
+    ],
+    "TUNE_RATES": [
+      0.2,
+      0.1,
+      0.05,
+      0.02,
+      0.01
+    ],
+    "TUNE_BATCHES": [
+      128,
+      256,
+      512
+    ],
+    "E3_MOBILITY_WEIGHT": 0.5,
+    "E3_CORNER_WEIGHT": 0.5
+  }
+}

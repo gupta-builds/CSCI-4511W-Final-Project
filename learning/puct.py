@@ -3,6 +3,7 @@ import math
 import random
 import time
 
+import numpy as np
 import torch
 
 from agents.mcts import random_playout
@@ -108,10 +109,15 @@ class PuctAgent:
             node = self.select_child(node)
         self.backup(node, self.expand(node, rng))
 
-    def search(self, state, rng, budget_s=None, max_sims=None):
+    def search(self, state, rng, budget_s=None, max_sims=None, noise=None):
         root = PuctNode(state)
         self.evals = 0
         self.expand(root, rng)
+        if noise is not None:
+            alpha, fraction = noise
+            draw = np.random.default_rng(rng.randrange(2 ** 32)).dirichlet([alpha] * len(root.children))
+            for child, share in zip(root.children.values(), draw):
+                child.prior = (1 - fraction) * child.prior + fraction * float(share)
         limit = self.max_sims if max_sims is None else min(self.max_sims, max_sims)
         deadline = None if budget_s is None else time.perf_counter() + budget_s
         sims = 0

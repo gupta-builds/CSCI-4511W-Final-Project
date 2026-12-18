@@ -1,0 +1,207 @@
+import copy
+import csv
+import json
+import logging
+import random
+import subprocess
+import sys
+import time
+
+import torch
+
+import config
+from config import (BASE_SEED, BATCH_SIZE, C_PUCT, GAMES, ITERATIONS, L2_LAMBDA, LEARNING_RATE, MOMENTUM, RUN_INFO,
+                    RUNS_DIR, SCHEDULE, SIMS, STEPS, TORCH_THREADS, TRAINING_CSV, VALIDATION_SHARE, WINDOW)
+from learning.network import OthelloNet
+from learning.selfplay import generate_games
+
+LOG = logging.getLogger(__name__)
+
+TRAINING_COLUMNS = ["run", "iteration", "games", "positions", "train_loss", "validation_loss", "seconds"]
+
+
+def pick_device():
+    return "cuda" if torch.cuda.is_available() else "cpu"
+
+
+def split_games(games, share=VALIDATION_SHARE, seed=BASE_SEED):
+    count = max(1, round(len(games) * share)) if len(games) >= 2 else 0
+    order = random.Random(seed).sample(range(len(games)), len(games))
+    held_out = set(order[:count])
+    train = [g for i, g in enumerate(games) if i not in held_out]
+    validation = [g for i, g in enumerate(games) if i in held_out]
+    return train, validation
+
+
+def stack_games(games, device="cpu"):
+    return (torch.cat([g["planes"] for g in games]).to(device), torch.cat([g["pi"] for g in games]).to(device),
+            torch.cat([g["z"] for g in games]).to(device))
+
+
+def data_loss(net, planes, pi, z):
+    logits, value = net(planes)
+    legal = planes[:, 2].reshape(planes.shape[0], -1) > 0.5
+    log_policy = torch.log_softmax(logits.masked_fill(~legal, -1e9), dim=1)
+    policy_loss = -(pi * log_policy).sum(dim=1).mean()
+    value_loss = ((z - value) ** 2).mean()
+    return value_loss, policy_loss
+
+
+def validation_loss(net, planes, pi, z, chunk=1024):
+    was_training = net.training
+    net.eval()
+    total = 0.0
+    with torch.no_grad():
+        for start in range(0, planes.shape[0], chunk):
+            part = slice(start, start + chunk)
+            value_loss, policy_loss = data_loss(net, planes[part], pi[part], z[part])
+            total += float(value_loss + policy_loss) * planes[part].shape[0]
+    net.train(was_training)
+    return total / planes.shape[0]
+
+
+def learning_rate(step, total_steps, base, schedule):
+    if schedule == "step_decay":
+        if step >= 0.8 * total_steps:
+            return base * 0.01
+        if step >= 0.5 * total_steps:
+            return base * 0.1
+    return base
+
+
+class Replay:
+    def __init__(self, window=None):
+        self.window = window
+        self.planes = None
+        self.pi = None
+        self.z = None
+
+    def __len__(self):
+        return 0 if self.planes is None else self.planes.shape[0]
+
+    def add(self, planes, pi, z):
+        if self.planes is None:
+            self.planes, self.pi, self.z = planes, pi, z
+        else:
+            self.planes = torch.cat([self.planes, planes])
+            self.pi = torch.cat([self.pi, pi])
+            self.z = torch.cat([self.z, z])
+        if self.window is not None and len(self) > self.window:
+            self.planes = self.planes[-self.window:]
+            self.pi = self.pi[-self.window:]
+            self.z = self.z[-self.window:]
+
+    def sample(self, batch_size, generator):
+        index = torch.randint(len(self), (batch_size,), generator=generator).to(self.planes.device)
+        return self.planes[index], self.pi[index], self.z[index]
+
+
+def make_optimizer(net, lr, momentum, l2=L2_LAMBDA):
+    return torch.optim.SGD(net.parameters(), lr=lr, momentum=momentum, weight_decay=2 * l2)
+
+
+def train_steps(net, optimizer, replay, steps, batch_size, generator, base_lr, schedule, step_offset=0,
+                total_steps=None):
+    total_steps = steps if total_steps is None else total_steps
+    net.train()
+    running = 0.0
+    for step in range(steps):
+        for group in optimizer.param_groups:
+            group["lr"] = learning_rate(step_offset + step, total_steps, base_lr, schedule)
+        planes, pi, z = replay.sample(batch_size, generator)
+        value_loss, policy_loss = data_loss(net, planes, pi, z)
+        loss = value_loss + policy_loss
+        optimizer.zero_grad()
+        loss.backward()
+        optimizer.step()
+        running += loss.item()
+    return running / max(1, steps)
+
+
+def save_checkpoint(path, net, iteration):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    channels = net.stem[0].out_channels
+    torch.save({"state_dict": net.state_dict(), "channels": channels, "blocks": len(net.trunk),
+                "iteration": iteration}, path)
+
+
+def load_net(path, device="cpu"):
+    data = torch.load(path, map_location=device)
+    net = OthelloNet(data["channels"], data["blocks"])
+    net.load_state_dict(data["state_dict"])
+    return net.to(device).eval()
+
+
+def commit_id():
+    try:
+        out = subprocess.run(["git", "rev-parse", "HEAD"], cwd=config.PROJECT_DIR, capture_output=True, text=True,
+                             check=True)
+        return out.stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return "unknown"
+
+
+def write_run_info(path, run, device, settings):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    constants = {k: (list(v) if isinstance(v, tuple) else v) for k, v in vars(config).items()
+                 if k.isupper() and isinstance(v, (int, float, str, tuple))}
+    info = {"run": run, "commit": commit_id(), "python": sys.version.split()[0], "torch": torch.__version__,
+            "device": device, "base_seed": BASE_SEED, "settings": settings, "constants": constants}
+    with open(path, "w") as handle:
+        json.dump(info, handle, indent=2)
+
+
+def append_log(path, row):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fresh = not path.exists() or path.stat().st_size == 0
+    with open(path, "a", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=TRAINING_COLUMNS)
+        if fresh:
+            writer.writeheader()
+        writer.writerow(row)
+
+
+def run_training(run="run", iterations=ITERATIONS, games=GAMES, steps=STEPS, sims=SIMS, window=WINDOW,
+                 lr=LEARNING_RATE, momentum=MOMENTUM, batch_size=BATCH_SIZE, schedule=SCHEDULE, c_puct=C_PUCT,
+                 seed=BASE_SEED, log_path=TRAINING_CSV, run_dir=RUNS_DIR, info_path=RUN_INFO):
+    torch.set_num_threads(TORCH_THREADS)
+    device = pick_device()
+    torch.manual_seed(seed)
+    net = OthelloNet().to(device)
+    optimizer = make_optimizer(net, lr, momentum)
+    generator = torch.Generator().manual_seed(seed)
+    replay = Replay(window)
+    held_out = []
+    settings = {"iterations": iterations, "games": games, "steps": steps, "sims": sims, "window": window,
+                "learning_rate": lr, "momentum": momentum, "batch_size": batch_size, "schedule": schedule,
+                "c_puct": c_puct}
+    write_run_info(info_path, run, device, settings)
+    LOG.info("run %s on %s", run, device)
+    rows = []
+    for iteration in range(1, iterations + 1):
+        started = time.perf_counter()
+        play_net = copy.deepcopy(net).to("cpu").eval()
+        batch = generate_games(play_net, games, seed + 1000 * iteration, sims, c_puct)
+        train_games, validation_games = split_games(batch, VALIDATION_SHARE, seed + iteration)
+        replay.add(*stack_games(train_games, device))
+        held_out.extend(validation_games)
+        train_loss = train_steps(net, optimizer, replay, steps, batch_size, generator, lr, schedule,
+                                 step_offset=(iteration - 1) * steps, total_steps=iterations * steps)
+        val_loss = validation_loss(net, *stack_games(held_out, device))
+        save_checkpoint(run_dir / run / f"it_{iteration}.pt", net, iteration)
+        row = {"run": run, "iteration": iteration, "games": games,
+               "positions": sum(g["planes"].shape[0] for g in batch), "train_loss": round(train_loss, 5),
+               "validation_loss": round(val_loss, 5), "seconds": round(time.perf_counter() - started, 2)}
+        append_log(log_path, row)
+        rows.append(row)
+        LOG.info("%s", row)
+    return rows
+
+
+def main():
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
+    run_training(run=sys.argv[1] if len(sys.argv) > 1 else "run")
+
+
+if __name__ == "__main__":
+    main()

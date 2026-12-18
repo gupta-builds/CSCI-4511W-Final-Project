@@ -1,0 +1,5 @@
+run,iteration,games,positions,train_loss,validation_loss,seconds
+pilot,1,10,320,1.79052,3.02564,29.36
+pilot,2,10,314,1.7344,2.95305,25.64
+pilot,3,10,320,1.84423,2.76367,26.5
+pilot,4,10,318,1.82916,2.5766,20.23

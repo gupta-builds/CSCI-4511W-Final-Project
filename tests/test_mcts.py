@@ -6,7 +6,7 @@ import pytest
 from agents.mcts import MctsAgent, Node, ucb1
 from config import BASE_SEED
 from othello.board import BLACK, WHITE, Othello, State
-from tests.test_board import make_board, random_game
+from tests.support.helpers import make_board, random_game
 
 GAME = Othello()
 

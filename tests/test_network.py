@@ -1,22 +1,11 @@
-import random
-
 import torch
 
 from config import BASE_SEED
 from learning.network import OthelloNet, encode, masked_policy
 from othello.board import BLACK, WHITE, Othello, State, legal_moves
-from tests.test_board import random_game
+from tests.support.helpers import random_states
 
 GAME = Othello()
-
-
-def random_states(count, seed=BASE_SEED):
-    rng = random.Random(seed)
-    states = []
-    while len(states) < count:
-        positions, _ = random_game(rng)
-        states.extend(State(b, p) for b, p in positions)
-    return states[:count]
 
 
 def test_output_shapes_for_a_batch_of_eight():

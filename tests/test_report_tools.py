@@ -7,7 +7,7 @@ from experiments.make_tables import (MISSING, TABLE_NAMES, ablation_table, cell,
                                      escape, make_tables, round_robin_table, timing_table)
 from experiments.plots import FIGURE_NAMES, elo_chart, make_figures, training_curves
 from experiments.stats import AGENTS, pairing_score, write_elo
-from test_stats import LADDER, ladder_probability, synthetic_games
+from tests.support.helpers import LADDER, ladder_probability, synthetic_games
 
 TIMING_FIELDS = ["device", "device_name", "torch_threads", "channels", "blocks", "batch_size", "budget_s", "moves",
                  "sims_per_second", "evals_per_second", "mean_sims_per_move", "opening_sims_per_move",

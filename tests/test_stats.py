@@ -1,36 +1,11 @@
 import csv
-import itertools
-import random
 
 import pytest
 
 from config import BASE_SEED
 from experiments.stats import (AGENTS, bootstrap_elo, elo_ratings, elo_table, interval, pair_scores, pairing_score,
                                read_games, strongest_handcrafted, write_elo)
-
-LADDER = ["random", "greedy", "mcts", "ab_disc", "ab_square", "ab_mobility", "learned"]
-
-
-def row(opening, black, white, winner):
-    return {"opening_id": str(opening), "black": black, "white": white, "winner": winner}
-
-
-def synthetic_games(win_probability, openings=40, seed=BASE_SEED):
-    rng = random.Random(seed)
-    rows = []
-    for a, b in itertools.combinations(AGENTS, 2):
-        for opening in range(openings):
-            for black, white in ((a, b), (b, a)):
-                p_a = win_probability(a, b)
-                winner = a if rng.random() < p_a else b
-                rows.append(row(opening, black, white, winner))
-    return rows
-
-
-def ladder_probability(a, b):
-    gap = LADDER.index(a) - LADDER.index(b)
-    return 1.0 / (1.0 + 10 ** (-gap * 150 / 400))
-
+from tests.support.helpers import LADDER, ladder_probability, row, synthetic_games
 
 def test_an_agent_that_wins_every_game_scores_one_inside_the_unit_interval():
     rows = []

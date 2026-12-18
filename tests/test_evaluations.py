@@ -7,7 +7,7 @@ from agents.evaluations import (EVALUATIONS, SQUARE_WEIGHTS, WEIGHT_TOTAL, disc_
                                 square_class, square_weights)
 from config import BASE_SEED
 from othello.board import BLACK, EMPTY, WHITE, Othello, State
-from tests.test_board import make_board, random_game
+from tests.support.helpers import make_board, random_game
 
 GAME = Othello()
 

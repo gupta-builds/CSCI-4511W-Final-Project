@@ -8,8 +8,7 @@ from config import BASE_SEED
 from learning.network import OthelloNet
 from learning.puct import PuctAgent, measure_timing, sample_positions, time_simulations
 from othello.board import BLACK, Othello, State
-from tests.test_board import make_board
-from tests.test_network import random_states
+from tests.support.helpers import make_board, random_states
 
 GAME = Othello()
 

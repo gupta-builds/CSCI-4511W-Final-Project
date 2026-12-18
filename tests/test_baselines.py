@@ -6,7 +6,7 @@ from agents.baselines import (AlphaBetaAgent, GreedyAgent, RandomAgent, SearchSt
 from agents.evaluations import EVALUATIONS, disc_difference
 from config import BASE_SEED
 from othello.board import BLACK, WHITE, Othello, State
-from tests.test_board import random_game
+from tests.support.helpers import random_game
 
 GAME = Othello()
 

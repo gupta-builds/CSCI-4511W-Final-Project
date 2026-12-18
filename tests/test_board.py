@@ -6,33 +6,12 @@ from config import BASE_SEED
 from othello.board import (BLACK, EMPTY, SQUARES, WHITE, IllegalMove, Othello, State, apply_move,
                            disc_counts, flips, legal_moves)
 from tests import reference_othello as ref
+from tests.support.helpers import label_to_square, make_board, random_game
 
 GAME = Othello()
 
 FEINSTEIN_GAME_A = ("d3 c5 d6 e3 f5 f4 e2 d2 c2 e6 e7 g5 c4 c3 g4 g3 f3 c7 b5 d7 b7 b3 c6 b6 f7 f6 "
                     "b4 b2 g6 g7 f2 g2").split()
-
-
-def make_board(rows):
-    cells = {"X": BLACK, "O": WHITE, ".": EMPTY}
-    return tuple(cells[ch] for row in rows for ch in row)
-
-
-def label_to_square(label):
-    col = ord(label[0]) - ord("b")
-    row = int(label[1]) - 2
-    return 6 * row + col
-
-
-def random_game(rng):
-    state = GAME.initial
-    positions = []
-    while True:
-        moves = GAME.actions(state)
-        if not moves:
-            return positions, state
-        positions.append((state.board, state.to_move))
-        state = GAME.result(state, rng.choice(moves))
 
 
 def test_t1_start_has_four_legal_moves():

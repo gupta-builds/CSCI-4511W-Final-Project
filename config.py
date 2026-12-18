@@ -33,10 +33,10 @@ MOMENTUM      = 0.5
 BATCH_SIZE    = 128
 SCHEDULE      = "constant"
 L2_LAMBDA     = 1e-5
-WINDOW        = 509920
+WINDOW        = 331968
 ITERATIONS    = 25
-GAMES         = 2000
-STEPS         = 1500
+GAMES         = 1300
+STEPS         = 972
 
 TUNE_GAMES       = 100
 TUNE_SIMS        = 50

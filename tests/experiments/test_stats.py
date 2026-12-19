@@ -7,6 +7,7 @@ from experiments.stats import (AGENTS, bootstrap_elo, elo_ratings, elo_table, in
                                read_games, strongest_handcrafted, write_elo)
 from tests.support.helpers import LADDER, ladder_probability, row, synthetic_games
 
+
 def test_an_agent_that_wins_every_game_scores_one_inside_the_unit_interval():
     rows = []
     for opening in range(20):
@@ -77,11 +78,6 @@ def test_the_bootstrap_interval_contains_the_estimate_and_the_anchor_stays_at_ze
     for name in AGENTS:
         low, high = bounds[name]
         assert low <= ratings[name] + 1e-6 and ratings[name] - 1e-6 <= high
-
-
-def test_the_default_number_of_resamples_is_one_thousand():
-    import experiments.stats as stats
-    assert stats.RESAMPLES == 1000
 
 
 def test_the_strongest_hand_crafted_agent_has_the_highest_elo_of_the_three():

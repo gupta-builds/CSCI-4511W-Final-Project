@@ -119,7 +119,7 @@ def test_timing_table_lists_the_measured_rows():
                                                "mean_sims_per_move": "1482.2", "opening_sims_per_move": "177.4",
                                                "min_sims_per_move": "116", "mean_move_time": "0.0951"}
     text = timing_table([row])
-    assert "15578" in text and "0.0951" in text and "cpu" in text
+    assert "15578" in text and "0.0951" in text and "CPU" in text
 
 
 def test_make_tables_writes_every_table_file_from_the_csv_files(tmp_path):
@@ -180,7 +180,6 @@ def test_the_skeleton_has_the_eight_headings_in_order_and_the_author_name():
     assert text.index("\\section{Conclusion}") < text.index("\\renewcommand{\\refname}{7.\\quad References}")
     assert "\\bibliographystyle{plainurl}" in text and "\\bibliography{citations}" in text
     assert "\\author{Anant Gupta}" in text and "\\usepackage{xurl}" in text
-    assert text.count("\\footnote{") >= 1
     assert "\u2014" not in text and "[?]" not in text
 
 

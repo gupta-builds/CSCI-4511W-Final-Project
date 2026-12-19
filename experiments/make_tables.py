@@ -101,12 +101,12 @@ def elo_table(elo_rows):
 
 def timing_table(timing_rows):
     """Build the timing table of simulations per second and move times for each device."""
-    header = ["Device", "Threads", "Budget (s)", "Simulations per second", "Mean simulations per move",
-              "Opening simulations per move", "Fewest simulations in a move", "Mean move time (s)"]
-    body = [[escape(r["device"]), r["torch_threads"], r["budget_s"], f"{float(r['sims_per_second']):.0f}",
-             f"{float(r['mean_sims_per_move']):.0f}", f"{float(r['opening_sims_per_move']):.0f}",
-             r["min_sims_per_move"], f"{float(r['mean_move_time']):.4f}"] for r in timing_rows]
-    return tabular("lccccccc", header, body, scale=True)
+    header = ["Device", "Threads", "\\shortstack{Simulations\\\\per second}",
+              "\\shortstack{Mean simulations\\\\per move}", "\\shortstack{Mean move\\\\time (s)}"]
+    names = {"cpu": "CPU", "cuda": "GPU"}
+    body = [[names.get(r["device"], escape(r["device"])), r["torch_threads"], f"{float(r['sims_per_second']):.0f}",
+             f"{float(r['mean_sims_per_move']):.0f}", f"{float(r['mean_move_time']):.4f}"] for r in timing_rows]
+    return tabular("lcccc", header, body)
 
 
 def read_csv(path):

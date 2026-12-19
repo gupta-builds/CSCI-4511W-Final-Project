@@ -12,6 +12,9 @@
 \usepackage{xurl}
 \usepackage{graphicx}
 \usepackage{needspace}
+\usepackage{amsmath}
+\renewcommand{\floatpagefraction}{0.8}
+\renewcommand{\topfraction}{0.9}
 
 \title{Mini-AlphaZero for 6$\times$6 Othello}
 \author{Anant Gupta}
@@ -57,83 +60,233 @@
 
 \section*{Abstract}
 
-% abstract text
+Can a small neural network which learns solely from self-play on a computer out-perform manually constructed evaluation functions? This report explores this for 6$\times$6 Othello and gives all agents 0.1 seconds per move. A convolutional neural network with value and policy heads is used to direct a Monte-Carlo tree search method called PUCT and is learnt using 26,000 self-play games over 20 training phases -- taking around 3.2 hours. It then competes in a round-robin competition against six agents -- a random agent, a greedy 1-ply agent, plain Monte-Carlo tree search and alpha-beta search with three manually defined evaluations. Each pair of agents compete in 200 games. The learned agent achieves the highest Elo rating (1148) -- beating the best manually defined agent (alpha-beta with mobility and corner evaluation) which had an Elo rating of 1058. Furthermore, the learned agent scores 0.63 (95\% interval 0.575--0.685) against this agent. Since the intervals overlap, the game scores provide stronger evidence. Further experiments show that predominantly the value head contributes to the learned agent's performance. Replacing the learned value used at the tree nodes with either the manually-defined mobility function or with the value head of a second learnt network reduces the score to 0.18 and 0.40 respectively. A first attempt to train the network failed as the network became `stuck' with fixed outputs -- this was identified and resolved by checking the network outputs and re-training was undertaken. However, the results from this attempt are not used.
 
 \section{Introduction}
 
-\footnote{}
-% introduction text
+Consider a computer programme which has to select a move for a game of Othello but can only look a limited number of moves ahead. At the end of its search it must predict which player will win and all further action is determined by this prediction. Most game playing programmes cut off their search at a fixed depth and use an evaluation function to assess positions \cite{buro2002improving}. Designing effective evaluation functions is difficult as all the function's parameters represent predictions. For Othello, simply counting discs can be misleading mid-game since both occupied squares and available moves are also important.
+
+AlphaZero showed that a neural network can provide such an evaluation function if learnt solely from self-play \cite{silver2018general}. However, initial work required substantial resources and later work explores how little is really required. Some recent work produces good results within just two hours on a single CPU \cite{9893320} whilst other work takes around 150 GPU hours per run \cite{tsai2026regretguided}. What advantage, if any, does a small neural network provide over manually defined evaluation functions -- particularly those that a student might devise?
+
+To investigate this, here all agents receive the same amount of time (0.1 seconds) per move and a convolutional neural network with value and policy heads is used to direct a Monte-Carlo tree search (PUCT) method. The network is learnt from self-play games using PyTorch. The learned agent competes in a round-robin competition against six other agents -- a random agent, a greedy 1-ply agent, plain Monte-Carlo tree search and alpha-beta search with three manually defined evaluations. Prior to any matches, the learned agent must exceed the best manually defined agent -- with a 95\% interval which does not include 0.5 -- to be successful.
+
+Othello provides an ideal environment for exploring this issue. While the rules can easily be described in a paragraph, effective play requires understanding concepts such as control of the corners and of the number of available moves. Moreover, games on a 6$\times$6 board involve around 30 disc placements and so many games can be played in just a few hours on a single computer. Thus, a round-robin competition with interval analysis is feasible. Four key contributions are made. First, a learned agent is compared with three manually-defined evaluations under equal per-move time constraints. Second, ablation experiments are performed to analyse the separate roles of the value and policy heads. Third, an initial failed training attempt (which was identified using a suitable check) is honestly reported and the results of this attempt are ignored. Finally, both code and data are provided.
+
+As mentioned, the learned agent successfully exceeds the best manually-defined agent (scoring 0.63 against it) and also exceeds all other agents -- scoring more than 0.5 against each. As noted, a first attempt to train the network failed due to a learning rate of 0.8 causing the network to become `stuck' and produce constant outputs. How this occurred and was recognised are reported. The remainder of this report sets out background information (Section 2), formulates the problem (Section 3) and describes both the game and the agents and learning procedure (Section 4). Experimental results and analysis are presented in Section 5 and conclusions given in Section 6.
 
 \section{Background and Related Work}
 
-% background text
+\paragraph{Hand-defined and alpha-beta.}
+
+As discussed in the course, hand-defined evaluations are not well suited to Othello since merely counting discs does not provide a good indication of game status. Both available moves and occupied squares need to be taken into account. Similarly, alpha-beta search can also make incorrect decisions if given incorrectly evaluated positions -- just one incorrect evaluation can cause a different move to appear most favourable. Furthermore, with a fixed maximum search depth, an unavoidable losing position may be moved beyond this depth and thus escape detection. The best early Othello program (Logistello) combined a generalised linear evaluation function (with weights learnt using least-squares fitting), a pruning method (ProbCut) and an opening book to defeat the human world Othello champion 6-0 in 1997 \cite{buro2002improving}. Similarly, the most effective game playing systems employ optimised minimax search, manually defined knowledge-based evaluations (for instance analysing edges and corners) and large opening books. For the last 20-30 moves, some form of brute-force search is also used \cite{norelli2023olivaw}. The manually defined agents considered here fall within this category -- but on a much smaller scale.
+
+\paragraph{Monte-Carlo and self-play.}
+
+Monte-Carlo tree search (MCTS) avoids using an evaluation function. Instead, a path is selected through a tree, a node expanded and the game played to completion. Statistics are then updated along that path and the most popular move selected. As discussed in the course, MCTS is favoured where there is a high branching factor and/or where it is difficult to define good hand-defined evaluations. For a low branching factor and good evaluation function, alpha-beta search was previously thought to be appropriate. AlphaZero combined these two methods. A deep neural network provides a `prior' over possible moves and evaluates positions. The network is learnt from self-play games beginning with only the game rules \cite{silver2018general}. Using a modified version of the UCB1 algorithm which incorporates the neural network's move prior, AlphaZero defeated a world class program at both chess and shogi as well as at Go \cite{silver2018general}.
+
+\paragraph{Low resource self-play.}
+
+A number of recent works explore how little resource is required to implement the AlphaZero approach. Again Othello is widely used for such investigations. Olivaw learns a residual neural network using free online cloud-computing resources and plays around 50,000 self-play games over around 30 days with the help of 19 people to generate games. It then defeated a national Othello champion and also won games against another Othello program (Edax) -- whilst searching around 2,000 positions per move (compared to tens of millions for Edax) \cite{norelli2023olivaw}. Scheiermann and Konen avoid using a deep neural network and learn n-tuple agents using temporal-difference learning on a CPU -- completing their work in less than two hours. They add MCTS at testing time and beat Edax up to level 7 -- whilst most previous self-play approaches only achieved level 2. They also show that adding MCTS to self-play does not provide much benefit in terms of computational efficiency \cite{9893320}. MiniZero compares both AlphaZero and MuZero and their Gumbel variants on both Go and Othello. With the same learning time, Gumbel AlphaZero (with two simulations per move) reaches a comparable level to AlphaZero (with 200 simulations) for Othello. AlphaZero also defeated MuZero for Othello \cite{10510513}. Tsai et al. introduce a `regret' based method which re-initiates self-play from positions where the learnt value was far from the actual game outcome. For 10$\times$10 Othello, the final neural network was 70 Elo points better than plain AlphaZero -- at a cost of around 150 GPU hours per run \cite{tsai2026regretguided}. Boige et al. explore whether tree search is even necessary during self-play. They show that approximate value iteration provides more accurate values than AlphaZero for two games with known optimal solutions -- Connect Four and 7$\times$7 Hex. Additionally, they propose a `cross inference' approach where only the value function is shared between two static tree searches \cite{boige2026surprisingeffectivenessapproximatevalue}. Overall, three approaches have been explored to reduce costs -- maximising information obtained from self-play games; reducing the number of simulations per move; and avoiding tree search during self-play.
+
+\paragraph{Small games and exact solutions.}
+
+As mentioned, a 6$\times$6 Othello game involves at most 32 disc placements (since four of the 36 squares are pre-filled). Feinstein reported in 1993 that under optimal play the second player can win 20-16. This optimal sequence was confirmed by Takeshita et al. as one of the optimal plays \cite{takeshita2016perfect}. Earlier efforts to adapt the AlphaGo Zero approach worked only for highly simplified games with known optimal strategies -- for example, Connect Four and 6$\times$6 Othello \cite{norelli2023olivaw}. For such games, both the value and regret of a learnt agent can be assessed. However, only small games can be analysed in this way since larger ones do not have known optimal solutions \cite{boige2026surprisingeffectivenessapproximatevalue}. Here, the fact that 6$\times$6 Othello can be solved is not used to assess agents -- all agent comparisons are made by having them play against each other.
+
+\paragraph{Gap.}
+
+Three things are missing from the work described above. None of the Othello studies compares a learnt agent with a small number of manually defined evaluations whose details are known, and so they give little information about what a learnt evaluation adds over features that a student could design. None of them trains a small network on laptop-level resources and tests it against manually defined evaluations with equal time per move for all agents. Finally, although 6$\times$6 Othello is small enough to be solved, none of them uses this to assess agents. This report addresses the first two of these gaps.
 
 \section{Problem Statement}
 
-% problem statement text
+Does a value network learnt via self-play out-perform manually defined evaluations for 6$\times$6 Othello when all agents have the same time per move? Players take turns to place discs on a 6$\times$6 board and a player unable to make a move loses their turn \cite{takeshita2016perfect}. Play ends when neither player can make a move and the player with the most discs wins. A draw awards 0.5 points to each player.
+
+\paragraph{Terms.}
+
+A position comprises both the board and the player whose turn it is. A simulation is a single tree search from root to leaf node. Playouts are completed simulations where remaining moves are selected at random. The value of a position takes a value between $-1$ and 1 and indicates how favourable it is for the player to move. The policy specifies the probability associated with each allowable move. A lost turn occurs when a player cannot make a move (other sources refer to this as passing or forfeiting).
+
+Six agents (that do not use a learnt network) are evaluated -- a random agent, a greedy 1-ply agent, plain Monte-Carlo tree search and alpha-beta search with three manually defined evaluations (difference in discs, weighted squares and both mobility and corner control). The seventh agent is the learnt agent. Table~\ref{tab:agents} lists all seven agents. All receive 0.1 seconds' wall-clock time per move on one CPU core. As mentioned, this is a fair measure of time since the learnt network requires more processing per position than manually defined evaluations. Were a fixed search depth and/or number of simulations to be used instead, the learnt agent would be allowed more processing and would therefore be favoured in such a comparison.
+
+\begin{table}[htbp]
+  \centering
+  \renewcommand{\arraystretch}{1.6}
+  \small
+  \begin{tabular}{p{2.5cm}p{4.7cm}p{6.5cm}}
+  \hline
+  Agent & Search & Move/leaf evaluation \\
+  \hline
+  Random & None & Uniformly selected legal move \\
+  Greedy & One ply & Best disc difference following move \\
+  MCTS (plain) & UCB1 tree search & Random playouts to end of game \\
+  AB-disc (E1) & Alpha-beta, iterative deepening & Disc difference \\
+  AB-square (E2) & Alpha-beta, iterative deepening & Weighted squares \\
+  AB-mobility (E3) & Alpha-beta, iterative deepening & Mobility and corner control \\
+  Learned & PUCT tree search & Value head (for leaf nodes) and policy head (for move priors) \\
+  \hline
+  \end{tabular}
+  \caption{The seven agents.}
+  \label{tab:agents}
+\end{table}
+
+As mentioned, to be successful the learnt agent must score $>$0.5 against the best manually defined agent and the 95\% interval must not contain 0.5. The best manually defined agent is that with the highest Elo rating of all manually defined agents. A negative result would also be a useful finding. To determine which components of the learnt agent contribute to its performance, two further experiments are conducted. In the first, one of the two heads of the network is removed from the search. In the second experiment, only the value function is replaced -- with the search and policy unchanged. Once again, the solvable nature of 6$\times$6 Othello is not used to assess agents since all agent comparisons are made via mutual game play.
 
 \section{Methods}
 
-% methods text
+\paragraph{Game engine.}
+
+The game engine represents a board as 6$\times$6 squares and makes a disc `outflank' one or more of the opponent's discs in any of eight directions. All outflanked discs are flipped. When a player cannot make a legal move and the other player can, the former loses the turn. The player to move is then switched and the lost move is not counted. Incorrectly implementing this rule would affect all subsequent outcomes. Hence, the engine was verified by re-playing the perfectly played game of Feinstein (confirmed by Takeshita et al. \cite{takeshita2016perfect}) which includes a lost move by Black. The game finishes with Black and White having 16 and 20 discs respectively. A second independently implemented engine using a different approach also produces identical sets of legal moves and results for 10,000 randomly selected positions. Various basic properties such as the number of discs are verified for 10,000 randomly played games.
+
+\paragraph{Handcrafted agents.}
+
+A random agent selects any legal square. A greedy agent considers all legal moves and selects that move which produces the most favourable disc difference (and smallest square index in case of a tie). Simple MCTS uses the UCB1 rule with exploration parameter equal to the square-root of 2. One as-yet unexplored child is created at each iteration and moves are then selected at random until the game finishes. The most frequently visited child is then selected. The result of a playout is 1 for a win, 0.5 for a draw and 0 for a loss from the perspective of the player who made the move to reach a node, and it is not reversed when a lost move makes two successive nodes belong to the same player. An alpha-beta agent performs a progressive deepening search -- successively increasing the search depth until time runs out. It then discards the partially searched deepest depth and each new depth searches the best move from the last fully-searched depth first. Nodes at the tree leaves are evaluated using one of three different functions, each normalised to the range $[-1, 1]$ and evaluated from the perspective of the player to move at the root. The first function is simply the disc difference divided by 36. The second assigns to each square a weight (20 for corners; $-5$ for squares adjacent to corners along edges; $-8$ for squares diagonally adjacent to corners; 3 for other edge squares; and 1 for inner squares) and then divides the weighted disc difference by the sum of absolute weights. The third incorporates both move options and corners:
+
+\[
+E_3 = 0.5\,\frac{m_{\mathrm{own}} - m_{\mathrm{opp}}}{\max(1,\, m_{\mathrm{own}} + m_{\mathrm{opp}})} + 0.5\,\frac{c_{\mathrm{own}} - c_{\mathrm{opp}}}{4},
+\]
+where m is the number of legal moves and c is the number of corners owned by each player. Neither of these two functions were optimised and were set prior to playing any games.
+
+\paragraph{Network.}
+
+The network perceives four 6$\times$6 sections representing (i) discs of the player to move, (ii) discs of the opponent, (iii) legal moves and (iv) which player is to move (a constant section). A 3$\times$3 convolutional layer with 32 filters, followed by batch normalisation and a rectified linear unit (ReLU) constitutes the initial part of the network. Following this are two residual blocks -- each comprising two 3$\times$3 convolutions, batch normalisation and a shortcut. The policy part of the network is a 1$\times$1 convolution to 2 channels, batch normalisation and ReLU, followed by a linear transformation to produce 36 move-related `logits' from 72 inputs. The value part of the network is a 1$\times$1 convolution to 1 channel, batch normalisation and ReLU, then a linear transformation to 64 neurons and another ReLU, and finally a linear transformation to 1 neuron with a tanh function (so taking values in $[-1, 1]$). The policy identifies good moves and the value identifies which player is winning. Prior to applying a softmax function, illegal squares are masked. The network contains 43,662 parameters -- very small compared to networks used in the work described in Section 2. As mentioned earlier, there is no separate `pass' move in the policy since the game engine handles lost moves.
+
+\paragraph{PUCT.}
+
+As in AlphaZero \cite{silver2018general}, each node stores a number of visits (N) and a cumulative value together with a prior (P) from the policy. At a given node, the child to be explored is the one which maximises
+
+\[
+a^{*} = \arg\max_a \left[\, Q(s,a) + c\, P(s,a)\,\frac{\sqrt{\sum_b N(s,b)}}{1 + N(s,a)} \right],
+\]
+where c=3. The first term encourages selection of moves which have performed well to date and the second favours moves favoured by the network but which have not been extensively explored. All children of a leaf node are expanded simultaneously using priors derived from the masked softmax of policy logits. The value at a leaf is taken from the value part of the network from the perspective of the player to move at that node. During back-propagation, the value is added to all nodes along the search path and only reversed at nodes where the player to move switches -- so that values are not reversed for lost moves. During self-play, Dirichlet noise (concentration 1.0, weight 0.25) is added to the root node priors to promote exploration. However, during actual games no noise is added and the search continues until the time allowed for making a move has elapsed. The most visited move is then made.
+
+\paragraph{Self-play and training.}
+
+During each training phase 1,300 self-play games are played and for each move 100 simulations are performed. For the first 8 moves, a move is selected proportional to visit counts and subsequently the most visited move is selected. For each position, the root node child visit proportions are used as targets for the policy and the final game result (from the perspective of the player to move) as the value target. Positions are added to a `replay buffer' containing the 331,968 most recently encountered positions -- roughly equivalent to 8 training phases. Again, this was not optimised. The buffer lets each network update use positions from several recent training phases and not only from the newest games. Each training phase then performs 972 steps of stochastic gradient descent (SGD) using batches of 128. Thus roughly three times as many positions are used as are added during each training phase. The overall loss comprises both the squared value error and cross-entropy relative to policy visit proportions plus an L2 regularisation term:
+
+\[
+L(\theta) = (z - v)^2 - \pi^{\top} \log p + \lambda\, \lVert \theta \rVert^2 ,
+\]
+with $\lambda = 10^{-5}$. Mini-batch SGD with momentum 0.5 is used and the learning rate is fixed at 0.05. To assess progress, 10\% of games (not positions) are reserved and used to calculate a validation loss. Self-play is performed on the CPU in 8 worker processes with one thread each, as evaluating individual positions is faster on a CPU than on a GPU. SGD is performed on the GPU. Two parallel trainings were undertaken -- one to train the main agent and one to provide the second value part for cross-inference testing. Both were terminated after 20 of 25 planned training phases due to a time limit of 3.25 hours. This equates to 26,000 self-play games and about 830,000 positions per training. Overall this process took 3.19 hours. As indicated above, a training phase consists of self-play followed by network updates -- and is referred to as an `iteration' in the figures.
+
+\paragraph{Optimisation and health check.}
+
+The optimal optimiser was identified solely on the basis of the validation loss. A grid search was performed on a fixed set of self-play positions and considered five different values for momentum ($\{0, 0.5, 0.9, 0.95, 0.99\}$), five for learning rate ($\{0.2, 0.1, 0.05, 0.02, 0.01\}$) and three for batch size ($\{128, 256, 512\}$). For each combination, 300 steps were performed and then the top three were confirmed for a further 1200 steps. Larger momentum values were favoured in case of equal performance and then lower learning rates. Of these confirmations, one produced a non-numerical loss and another produced constant outputs -- so only one combination was suitable and this was not the best after 300 steps. The optimal regularisation parameter was then identified from $\{0, 10^{-5}, 10^{-4}, 10^{-3}\}$. Search parameters were identified from short test runs. For self-play, c was tested from $\{1, 2, 3, 5\}$ and 50, 100 or 200 simulations per move. Each was tested by playing 20 games against the random agent. A parameter would replace the reference (c=3 and 100 simulations) only if it achieved at least a 0.10 improvement -- but none did and so the reference parameters were retained. Across all tested combinations, scores of 0.95 or more were obtained against the random agent -- except for 50 simulations which scored just 0.775. Thus, these parameters were not favourably distinguished and are left as default parameters (not optimised).
+
+Initially, a learning rate of 0.8 was used. A grid search on data from an un-trained network indicated that all combinations affected the validation loss by less than 0.01 and so could not discriminate between them. From the first training phase onwards, the network returned identical policies and values for all positions and the validation loss remained constant at 2.49. Even so, a network producing constant outputs still outplays the random agent using only search -- so the problem was not recognised at this stage. It was recognised after one round-robin of games had been played, when the learnt agent scored 0.000 against the best hand-crafted agent. Further analysis of outputs for 400 fixed positions revealed that their standard deviation was 0.000. To address this, a `health check' was introduced for each training phase. Both the value and policy logits must have standard deviations greater than 0.05 and 0.01 respectively -- otherwise training is halted after two consecutive training phases. The original grid data was re-generated using a live network and training re-executed (as Run 2). Only games involving the learnt agent were re-played. Files relating to Run 1 are retained in the project's repository. As re-training was initiated in response to a recognised problem with the network (not a game score), the rule that test data should not be used to make choices is relaxed. New parameters were again identified solely on the basis of the validation loss and Run 2 represented the final training.
+
+\paragraph{Implementation.}
+
+This project is implemented in Python using PyTorch. Four packages comprise the code. The first package contains the game engine. The second contains the hand-crafted agents (random, greedy, MCTS and alpha-beta) and three evaluation functions. The third package contains the network, search, self-play and training code together with code to perform optimisation. Finally, the fourth package controls games, calculates statistics and generates the tables and figures presented here by analysing stored game data. A suite of 166 tests verifies the game engine (against both the Feinstein game and second engine), search and training code (on small examples) and statistics. As mentioned, each game -- along with the time at which moves were made and the game result -- is saved. All tables and figures in this report are generated from such information. Code, game data and the trained network can be found in the GitHub repository at \url{https://github.com/gupta-builds/CSCI-4511W-Final-Project}.
 
 \section{Experiment and Results}
 
-% design text
+\paragraph{Design.}
 
-\begin{table}[ht]
+All seven agents compete against each other -- resulting in 21 pairs. There are 100 distinct starting positions -- four randomly selected legal moves from the initial position (and re-selected if the game ends early). Each starting position is played twice (with colours reversed) resulting in 200 games per pair and 4,200 games overall. Games are played one at a time on a single CPU thread. Each agent has 0.1 seconds in which to make a move -- this time is measured using a wall-clock timer around each move. Any move taking more than 10\% longer than allowed is recorded as taking too long. Table~\ref{tab:timing} shows the speeds at which the learnt agent plays on both the CPU (with 24 and 1 threads) and on the GPU.
+
+As mentioned, the scores shown in tables represent the proportion of games won plus half those drawn divided by the total number of games. Assuming independence between the 100 starting positions, pairs of games are merged and a normal approximation is used based on the sample standard deviation. Values outside the $[0, 1]$ range are truncated. Elo scores are derived from fitting a Bradley-Terry model to pair-wise scores and anchoring at 0 for the random agent. A pseudo-game of weight 0.01 is inserted between every pair of agents to ensure that even an agent with an all-win record will have a finite score. The 2.5th and 97.5th percentiles of 1,000 bootstrap samples from the starting positions are used to define the intervals. As noted, these were specifically chosen for this work and are not taken from the course.
+
+\paragraph{Ablation and cross-inference.}
+
+One of the search components is removed for the ablated versions of the learnt agent. The value-only agent uses uniform priors and so relies solely on the value part of the network to guide its search. For the policy-only agent, policy priors are maintained but leaf nodes are evaluated using random playouts. Each ablated agent competes against both the learnt agent and the best hand-crafted agent -- for 200 games per opponent (total of 800 games). For cross-inference, only the search and policy of the learnt agent are used. The leaf value is replaced by either the E3 function or by the value part of the second trained agent. Each version competes against the learnt agent for 200 games (total of 400 games). Altogether 5,400 games are analysed.
+
+\begin{table}[htbp]
   \centering
   \input{tables/timing.tex}
-  \caption{}
+  \caption{Search speed of learnt agent with 0.1 sec per move on CPU (24 and 1 threads) and GPU.}
   \label{tab:timing}
 \end{table}
 
-\begin{table}[ht]
+\paragraph{Results.}
+
+Table~\ref{tab:round_robin} shows scores for the row agent against the column agent. Elo scores are given in Table~\ref{tab:elo} and Figure~\ref{fig:elo}. The learnt agent has the highest Elo score (1148) with interval 1068--1258. Hand-crafted agents have lower scores: AB-mobility (E3) 1058, AB-square (E2) 914, MCTS 887, AB-disc (E1) 669 and Greedy 84. Random has score 0. Overall, the learnt agent scores 0.863, AB-mobility 0.783, AB-square 0.640, MCTS 0.613, AB-disc 0.420, Greedy 0.113 and Random 0.070. The learnt agent scores 0.63 (0.57--0.69), 0.77, 0.86 and 0.91 against AB-mobility, AB-square, MCTS and AB-disc respectively. It scores at least 0.99 against both Greedy and Random.
+
+As noted, scores for one agent against all others may be read across a row of Table~\ref{tab:round_robin}. Random loses to all other agents. The greedy agent -- which looks just one move ahead -- scores 0.63 against Random and almost nothing against searching agents, highlighting how little looking one move ahead helps in assessing disc numbers in Othello. The MCTS agent scores 0.27 and 0.14 against AB-mobility and learnt agent respectively. As noted, the learnt agent never scores less than 0.63 against any other agent. Its two nearest opponents are AB-mobility (0.63) and AB-square (0.77).
+
+Table~\ref{tab:timing} shows that the learnt agent ran fastest on a single CPU thread (about 15,600 simulations per second) -- faster than with 24 threads (about 11,700) or on the GPU (about 11,500). Evaluating one position at a time with a network this small probably does not keep many threads or a GPU busy, which is consistent with running self-play on the CPU. These averages (1,482 simulations per move on one thread) differ from the round-robin average of about 2,300 because they come from a separate speed test.
+
+Figure~\ref{fig:training_loss} shows the training and validation losses for the main training. The validation loss decreases from 2.300 in the first training phase to 2.002 in the 20th and is essentially flat for the last three. Meanwhile, the training loss continues to decrease and ends about 0.16 lower than the validation loss -- indicating some adaptation to the replay buffer. However, the validation loss never increased by more than about 0.01 between successive training phases. For the second training it decreased from 2.375 to 2.006. As mentioned, Run 1 remained at 2.486. Both trainings produced `live' networks -- with standard deviations of 0.674 and 0.713 for the values and 0.554 and 0.549 for the policy logits.
+
+\paragraph{Ablation and cross-inference.}
+
+As mentioned, the value-only agent scores 0.37 and 0.49 against the learnt agent and AB-mobility respectively (Table~\ref{tab:ablations}) -- close to even. The policy-only agent scores 0.16 and 0.34 against the learnt agent and AB-mobility. The learnt search with E3 value scores 0.18 and that with the second training's value part scores 0.40 against the learnt agent (Table~\ref{tab:cross_inference}).
+
+\begin{table}[htbp]
   \centering
+  \renewcommand{\arraystretch}{1.9}
   \input{tables/round_robin.tex}
-  \caption{}
+  \caption{Score of row agent against column agent over 200 games. Draws count for half a point. Below each score is the 95\% interval.}
   \label{tab:round_robin}
 \end{table}
 
-\begin{table}[ht]
+\begin{table}[htbp]
   \centering
+  \large
+  \renewcommand{\arraystretch}{1.6}
   \input{tables/elo.tex}
-  \caption{}
+  \caption{Elo scores derived from fitting a Bradley-Terry model to round-robin pair-wise scores (with random agent set to 0) and 95\% bootstrap intervals.}
   \label{tab:elo}
 \end{table}
 
-\begin{figure}[ht]
+\begin{figure}[htbp]
   \centering
-  \includegraphics[width=.8\linewidth]{figures/elo.pdf}
-  \caption{}
+  \includegraphics[width=.78\linewidth]{figures/elo.pdf}
+  \caption{Elo scores for the seven agents (with 95\% bootstrap intervals).}
   \label{fig:elo}
 \end{figure}
 
-\begin{table}[ht]
+\begin{figure}[htbp]
   \centering
-  \input{tables/ablations.tex}
-  \caption{}
-  \label{tab:ablations}
-\end{table}
-
-\begin{table}[ht]
-  \centering
-  \input{tables/cross_inference.tex}
-  \caption{}
-  \label{tab:cross_inference}
-\end{table}
-
-\begin{figure}[ht]
-  \centering
-  \includegraphics[width=.8\linewidth]{figures/training_loss.pdf}
-  \caption{}
+  \includegraphics[width=.82\linewidth]{figures/training_loss.pdf}
+  \caption{Training and validation losses at the end of each iteration of the main training.}
   \label{fig:training_loss}
 \end{figure}
 
-% analysis text
+\begin{table}[htbp]
+  \centering
+  \large
+  \renewcommand{\arraystretch}{1.9}
+  \input{tables/ablations.tex}
+  \caption{Scores of learnt agent and ablated agents against learnt agent and AB-mobility (E3) over 200 games. Below each score is the 95\% interval.}
+  \label{tab:ablations}
+\end{table}
+
+\begin{table}[htbp]
+  \centering
+  \large
+  \renewcommand{\arraystretch}{1.9}
+  \input{tables/cross_inference.tex}
+  \caption{Scores of learnt search with altered leaf value against learnt agent over 200 games. Below each score is the 95\% interval.}
+  \label{tab:cross_inference}
+\end{table}
+
+\paragraph{Analysis.}
+
+An agent learnt using this method obtained a score of 0.63 against the best hand-designed agent and the 95\% confidence interval (0.575, 0.685) did not contain 0.5. However, the Elo ratings showed less -- the 95\% confidence intervals for both the learnt agent (1068--1258) and AB-mobility (980--1164) overlapped. As already noted, the score provides a more direct comparison between two agents since both are tested on the same 100 initial positions -- unlike the Elo rating which also takes into account other comparisons. The gap between the learnt agent and best hand-designed agent was also the smallest of those obtained for the learnt agent. Furthermore, 8 of 200 games ended as draws. To summarise, the learnt agent was by far the best agent, but only just better than the best hand-designed agent.
+
+\paragraph{Hand-designed agents.}
+
+As suggested by the course, mobility and corner control (E3) are better than square weights (E2) which in turn are better than disc count (E1) -- recognised as a bad indicator for Othello. Plain MCTS was intermediate between these and scored 0.43 vs AB-square (interval 0.36--0.50 which does contain 0.5) and 0.84 vs AB-disc. Unlike the learnt agent, MCTS does not use a separate evaluation function and performed around 5,900 playouts per move. The learnt agent performed around 2,300 simulations per move. Thus, the latter attained a higher level of performance using less than half as many simulations -- thanks to the network guiding each simulation. For the alpha-beta agents, mean depths achieved were 6.5 (E3), 6.7 (E2) and 7.0 (E1); lower cost functions allowed greater depths to be achieved. Mean times per move were 0.091 seconds for the learnt agent, 0.100 for MCTS and 0.069 to 0.070 for the alpha-beta agents. For the alpha-beta agents, search stops at the previous depth if the next cannot be completed within the remaining time.
+
+\paragraph{Ablations.}
+
+As mentioned earlier, the value head was most effective. Even with uniform priors, a value-only agent came close to matching AB-mobility but was still outperformed by the learnt agent -- indicating that policy priors are also useful. A policy-only agent was much less effective (scoring 0.16 vs learnt agent) and demonstrates that random playouts are not a good alternative to the learnt value function. Again, the cross-inference results indicate that the hand-designed mobility value is not as good as the learnt value for use as a leaf node -- despite the latter being learnt using a different search method. Furthermore, the value head of the second learnt agent also scored below 0.5 (0.40, 0.34--0.45) and appears to have adapted better to its own policy than a value head from another learnt agent which had almost identical validation loss (2.002 and 2.006). Again, this refers only to the two networks and provides no information regarding other randomly initialised networks.
+
+\paragraph{Why a learnt value may help.}
+
+Possibly, the network learns which positions are likely to win from analysing its own games. As well as learning mobility and corner information (used in E3) it also learns additional information not included in E3. Again, however, this was not investigated. Instead, it was shown that the learnt value was a better leaf node than E3 for use with the same search method -- but not why. In terms of cost, the learnt agent needed about 3.2 hours of training (with a second network trained alongside it), whereas the hand-designed agents needed no training but their weights had to be chosen by a person -- and these were not tuned here.
+
+\paragraph{Colour, game length and other restrictions.}
+
+Games were equally divided between black and white. Of 4,200 round robin games, 48.5\% were won by black and 49.9\% by white -- just 1.7\% were drawn. As mentioned previously, the learnt agent achieved scores of 0.645 and 0.615 as black and white respectively versus AB-mobility and so is not colour dependent. On average there were 30.8 moves and 1.7 turns lost in each game -- so turns lost do occur and proper management of whose turn it is is important.
+
+As mentioned, the network was trained for just 20 of 25 originally planned training phases as time was exhausted. By then, the validation loss was essentially constant so further training may or may not prove useful. Initial training phases were also slow due to machine usage and so 20 was chosen to reflect both time and machine constraints. Neither c=3 nor the number of simulations (100 per move in self-play) were optimised and the E2 and E3 weights were also not optimised -- so there may be a better hand-designed agent. Only two trainings were carried out and, as indicated by the Elo ratings, the two best agents could not be distinguished. With only 200 games per pair, close agents such as MCTS and AB-square (0.43, interval including 0.5) cannot be separated either. Halving the width of a 95\% interval would need about four times as many starting positions. One move made by the learnt agent exceeded the time allowed and took 0.115 seconds. As indicated earlier, the time taken per move does depend on the computer hardware and so a faster computer would alter both the number of simulations and search depths for all agents. Only one network size was used and the solved game was not employed -- thus the findings describe relative strengths between agents but do not indicate how close each is to playing perfectly. Lastly, the first training did not work. Whilst this work cannot confirm that no further such issue exists, it does confirm that the final networks worked and their validation losses decreased.
 
 \section{Conclusion}
 
-% conclusion text
+A small neural network with value and policy heads learnt solely from self-play defeated all hand-designed agents in a round robin of 6$\times$6 Othello games. It achieved a score of 0.63 versus the best hand-designed agent (AB-search with mobility and corner evaluation) and the 95\% confidence interval (0.575, 0.685) did not contain 0.5 -- satisfying a pre-defined criterion for success. Although the learnt agent also had the higher Elo rating (1148 vs 1058), the two intervals overlapped. Mainly, the learnt agent's good performance arose from its value head and the policy head further enhanced this. Moreover, the learnt value was also found to be a better indicator of position than the hand-designed mobility evaluation function -- again when both were used as leaf nodes for the same search process.
+
+A network of 43,662 parameters, trained for around three hours, was better at assessing Othello positions than any of the hand-designed functions tested.
+
+As stated, these conclusions relate specifically to 6$\times$6 games, 0.1 seconds per move (one CPU thread) and 20 training phases -- and two separate trainings. Additionally, the first training provided valuable information. Using a learning rate selected from uninformative information resulted in a `stuck' network which still managed to pass testing against a random opponent since search alone was sufficient to overcome such an opponent. Consequently, a check of network outputs should be made as part of all learning exercises. Future work may directly compare the error of the learnt network's value function with precise values from the solved game. Additional random initialisations and further training phases could also be explored. Furthermore, the GPU could be used to perform batch searches. The hand-designed agents could also be given the same tuning effort as the network (for example by fitting the E2 weights to game results) to make the comparison fairer. It would also be interesting to determine whether these findings extend to 8$\times$8 games.
 
 \needspace{0.7\textheight}
 \renewcommand{\refname}{7.\quad References}

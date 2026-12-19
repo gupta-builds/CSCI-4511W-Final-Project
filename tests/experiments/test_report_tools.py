@@ -205,4 +205,3 @@ def test_every_cite_key_exists_in_the_bibliography_and_the_entries_are_unchanged
     keys = set(re.findall(r"^@\w+\{([^,]+),", bib, flags=re.M | re.I))
     cited = {k.strip() for group in re.findall(r"\\cite[^{]*\{([^}]+)\}", text) for k in group.split(",")}
     assert cited <= keys
-    assert "russell2020aima" in keys

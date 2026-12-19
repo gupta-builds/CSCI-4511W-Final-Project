@@ -45,17 +45,22 @@ def test_grid_writes_one_row_per_trial_plus_decay_arms(tmp_path, monkeypatch):
     assert all(r["kind"] == "grid" for r in written)
 
 
-def test_refine_extends_the_grid_when_the_winner_is_on_an_edge(tmp_path, monkeypatch):
+def test_refine_adds_a_larger_rate_row_when_the_winner_is_on_the_top_edge(tmp_path, monkeypatch):
     import learning.tune as tune
-    monkeypatch.setattr(tune, "run_trial", fake_trial)
+
+    def larger_rate_is_better(train, validation, momentum, lr, schedule, batch_size, steps=300, seed=0, l2=0.0):
+        return {**fake_trial(train, validation, momentum, lr, schedule, batch_size, steps, seed), "validation_loss": 2.0 - lr}
+
+    monkeypatch.setattr(tune, "run_trial", larger_rate_is_better)
     path = tmp_path / "tuning.csv"
     run_grid(None, None, path=path, momenta=(0.9,), rates=(0.2, 0.1), batches=(128,), steps=5, decay_arms=1)
     tune.migrate(path)
     result = tune.refine(None, None, path=path)
     written = list(csv.DictReader(open(path)))
-    steps = [int(r["steps"]) for r in written]
-    assert steps.count(1200) >= 3
-    assert result["edges"]["smallest_batch"] in (True, False)
+    assert [int(r["steps"]) for r in written].count(1200) >= 3
+    assert any(r["learning_rate"] == "0.8" for r in written)
+    assert 0.8 in result["rates"]
+    assert result["winner"]["learning_rate"] == 0.8
 
 
 def test_winner_is_the_lowest_loss_with_ties_to_larger_momentum_then_smaller_rate():
@@ -137,11 +142,14 @@ def test_confirmation_uses_distinct_configurations_and_falls_back_when_all_diver
     assert len(list(csv.DictReader(open(tmp_path / "t.csv")))) == 3
 
 
-def test_a_trial_records_the_liveness_of_its_network(tmp_path):
+def test_a_trial_records_the_liveness_it_measured(tmp_path, monkeypatch):
+    import learning.tune as tune
     data = build_dataset(games=3, sims=4, cache=tmp_path / "d.pt")
     train, validation = prepare(data, "cpu")
-    row = run_trial(train, validation, 0.9, 0.05, "constant", 16, steps=6, seed=BASE_SEED)
-    assert row["value_std"] >= 0 and row["logit_std"] >= 0 and isinstance(row["alive"], bool)
+    for stats, alive in (({"value_std": 0.5, "logit_std": 0.2}, True), ({"value_std": 0.0, "logit_std": 0.0}, False)):
+        monkeypatch.setattr(tune, "liveness", lambda net, probe=None, stats=stats: stats)
+        row = run_trial(train, validation, 0.9, 0.05, "constant", 16, steps=6, seed=BASE_SEED)
+        assert (row["value_std"], row["logit_std"], row["alive"]) == (stats["value_std"], stats["logit_std"], alive)
 
 
 def test_a_dead_trial_with_the_lowest_loss_never_wins():

@@ -84,7 +84,7 @@ def test_temperature_rule():
     assert len(picks) > 1
 
 
-def test_two_workers_play_the_same_games_as_one_process_with_unique_seeds():
+def test_two_workers_play_the_same_games_as_one_process_and_the_games_differ():
     from learning.selfplay import SelfPlayPool
 
     net = untrained_net()

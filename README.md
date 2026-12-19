@@ -4,7 +4,7 @@ Anant Gupta completed this project for CSCI 4511W at the University of Minnesota
 
 ## What this is
 
-A compact neural network with both value and policy outputs is used to inform a Monte Carlo tree search algorithm (called PUCT) for playing 6×6 Othello. The network (43,662 parameters) is trained using self-play and mini-batch stochastic gradient descent with momentum, within PyTorch. The resulting automated player is then pitted against four manually defined players — a random player, a greedy 1-ply player, plain Monte-Carlo tree search with random game continuation, and a depth-limited alpha-beta search with three different evaluation criteria (difference in discs, square weights and corner mobility).
+A compact neural network with both value and policy outputs is used to inform a Monte Carlo tree search algorithm (called PUCT) for playing 6×6 Othello. The network (43,662 parameters) is trained using self-play and mini-batch stochastic gradient descent with momentum, within PyTorch. The resulting automated player is then pitted against four manually defined players - a random player, a greedy 1-ply player, plain Monte-Carlo tree search with random game continuation, and a depth-limited alpha-beta search with three different evaluation criteria (difference in discs, square weights and corner mobility).
 
 Tables and plots in the project report are automatically created from CSV files stored in the ‘results/’ directory using scripts ‘experiments/make_tables.py’ and ‘experiments/plots.py’.
 

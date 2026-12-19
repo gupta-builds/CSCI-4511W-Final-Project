@@ -11,7 +11,7 @@ class SearchTimeout(Exception):
 
 
 class SearchStats:
-    """Counts nodes and leaves in one search and flags a cut by the depth limit or deadline."""
+    """Counts nodes and leaves in one search and flags a leaf cut off by the depth limit."""
     def __init__(self):
         self.nodes = 0
         self.leaves = 0

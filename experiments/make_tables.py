@@ -24,11 +24,18 @@ def number(value, digits=2):
     return MISSING if value is None or math.isnan(value) else f"{value:.{digits}f}"
 
 
+def bound(value):
+    """Return an interval bound clipped to the range 0 to 1, leaving NaN alone."""
+    return value if math.isnan(value) else min(1.0, max(0.0, value))
+
+
 def cell(result, games=False):
     """Return a LaTeX cell with the score, its interval and optionally the game count."""
     if result is None or result["openings"] == 0:
         return MISSING
-    lines = [number(result["score"]), "\\scriptsize (" + number(result["low"]) + ", " + number(result["high"]) + ")"]
+    # A score is a share of games, so a printed interval bound outside 0 to 1 would be impossible.
+    low, high = number(bound(result["low"])), number(bound(result["high"]))
+    lines = [number(result["score"]), "\\scriptsize (" + low + ", " + high + ")"]
     if games:
         lines.append(f"\\scriptsize n = {2 * result['openings']}")
     return "\\shortstack{" + "\\\\".join(lines) + "}"

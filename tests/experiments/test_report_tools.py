@@ -64,6 +64,16 @@ def test_a_cell_shows_the_score_the_interval_and_optionally_the_game_count():
     assert cell({"score": float("nan"), "low": 0, "high": 0, "openings": 0}) == MISSING
 
 
+def test_a_cell_clips_interval_bounds_to_the_range_zero_to_one_and_keeps_the_score():
+    below = {"score": 0.004, "low": -0.0031, "high": 0.0112, "openings": 100}
+    assert cell(below) == "\\shortstack{0.00\\\\\\scriptsize (0.00, 0.01)}"
+    above = {"score": 0.996, "low": 0.9888, "high": 1.0031, "openings": 100}
+    assert cell(above) == "\\shortstack{1.00\\\\\\scriptsize (0.99, 1.00)}"
+    inside = {"score": 0.5, "low": 0.4, "high": 0.6, "openings": 100}
+    assert cell(inside) == "\\shortstack{0.50\\\\\\scriptsize (0.40, 0.60)}"
+    assert "-0.0" not in cell(below, games=True)
+
+
 def test_round_robin_table_has_a_row_per_agent_and_a_cell_per_opponent():
     rows = full_rows(extra=False)
     text = round_robin_table(rows)

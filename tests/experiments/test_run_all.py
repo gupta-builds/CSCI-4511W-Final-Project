@@ -90,7 +90,7 @@ def test_the_sleep_guard_sets_and_clears_the_execution_state_even_after_an_error
 def test_the_windows_helpers_report_a_load_and_a_live_process():
     import os
     percent = cpu_percent(0.1)
-    assert percent is None or 0.0 <= percent <= 100.0
+    assert percent is not None and 0.0 <= percent <= 100.0
     assert pid_alive(os.getpid())
     assert not pid_alive(0x7FFFFFF0)
     assert run_all.set_execution_state(ES_CONTINUOUS) is not None
@@ -117,7 +117,11 @@ def test_the_ladder_applies_the_rungs_in_order_and_only_when_the_projection_pass
     assert [r["name"] for r in driver.status["rungs"]] == ["drop_cross_variant_a", "ablations_100_games"]
     assert driver.settings()["cross_variant_a"] is False and driver.settings()["ablation_games"] == 100
     assert driver.settings()["round_robin_cut"] is False
-    write_games(driver.games_path, 1, runners.round_robin_pairings())
+    write_games(driver.games_path, 5, [p for p in runners.round_robin_pairings() if "learned" not in p])
+    driver.check_ladder("round_robin")
+    assert [r["rung"] for r in driver.status["rungs"]] == [1, 2]
+    assert driver.settings()["round_robin_cut"] is False
+    write_games(driver.games_path, 1, runners.learned_pairings())
     driver.check_ladder("round_robin")
     assert [r["rung"] for r in driver.status["rungs"]] == [1, 2, 3]
     assert driver.settings()["round_robin_cut"] is True
@@ -385,7 +389,7 @@ def test_a_run_with_no_pid_but_fresh_output_is_still_treated_as_training(tmp_pat
     assert len(ticks) == 2
 
 
-def test_a_cut_round_robin_stops_only_at_an_opening_boundary_of_the_learned_games(tmp_path, small_round_robin):
+def test_opening_counts_tell_a_partial_learned_opening_from_a_completed_one(tmp_path, small_round_robin):
     driver = make_driver(tmp_path)
     hand = [p for p in runners.round_robin_pairings() if "learned" not in p]
     write_games(driver.games_path, 5, hand)
@@ -402,14 +406,3 @@ def test_a_cut_round_robin_stops_only_at_an_opening_boundary_of_the_learned_game
     assert runners.partial_openings(driver.games_path, learned) == 0
     assert runners.completed_openings(driver.games_path, learned) == 1
 
-
-def test_the_prefix_rung_waits_for_one_finished_opening_of_learned_games(tmp_path, small_round_robin):
-    driver = make_driver(tmp_path)
-    hand = [p for p in runners.round_robin_pairings() if "learned" not in p]
-    write_games(driver.games_path, 5, hand)
-    driver.status["rates"] = {"round_robin": 10000.0, "ablations": 10000.0, "cross_inference": 10000.0}
-    driver.check_ladder("round_robin")
-    assert [r["rung"] for r in driver.status["rungs"]] == [1, 2]
-    write_games(driver.games_path, 1, runners.learned_pairings())
-    driver.check_ladder("round_robin")
-    assert [r["rung"] for r in driver.status["rungs"]] == [1, 2, 3]

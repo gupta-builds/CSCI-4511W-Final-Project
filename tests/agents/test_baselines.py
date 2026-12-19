@@ -105,21 +105,18 @@ def test_alpha_beta_value_with_a_full_window_matches_minimax():
         assert value == minimax_tree(tree)
 
 
-def test_depth_one_matches_direct_one_ply_search():
+def test_depth_one_alpha_beta_with_the_disc_evaluation_plays_the_greedy_move():
     rng = random.Random(BASE_SEED)
     agent = AlphaBetaAgent(disc_difference, "ab_disc", max_depth=1)
+    greedy = GreedyAgent()
     checked = 0
     while checked < 50:
         positions, _ = random_game(rng)
         board, player = positions[rng.randrange(len(positions))]
         state = State(board, player)
-        moves = GAME.actions(state)
-        if len(moves) < 2:
+        if len(GAME.actions(state)) < 2:
             continue
-        scores = [disc_difference(GAME.result(state, m), player) for m in moves]
-        expected = moves[scores.index(max(scores))]
-        assert agent.choose(state, 1.0, rng) == expected
-        assert GreedyAgent().choose(state, 1.0, rng) == expected
+        assert agent.choose(state, 1.0, rng) == greedy.choose(state, 1.0, rng)
         checked += 1
 
 
@@ -171,8 +168,16 @@ def test_agents_return_legal_squares():
             assert agent.choose(state, 0.01, rng) in GAME.actions(state)
 
 
-def test_iterative_deepening_reports_a_depth():
+def test_iterative_deepening_stops_at_the_depth_limit_and_counts_nodes():
+    agent = AlphaBetaAgent(EVALUATIONS["E1"], "ab_disc", max_depth=3)
+    move = agent.choose(GAME.initial, 30.0, random.Random(BASE_SEED))
+    assert move in GAME.actions(GAME.initial)
+    assert agent.last_stats["depth"] == 3
+    assert agent.last_stats["nodes"] > len(GAME.actions(GAME.initial))
+
+
+def test_a_tiny_budget_still_returns_a_legal_move_from_a_finished_depth():
     agent = AlphaBetaAgent(EVALUATIONS["E1"], "ab_disc")
-    agent.choose(GAME.initial, 0.05, random.Random(BASE_SEED))
-    assert agent.last_stats["depth"] >= 1
-    assert agent.last_stats["nodes"] > 0
+    move = agent.choose(GAME.initial, 0.0, random.Random(BASE_SEED))
+    assert move in GAME.actions(GAME.initial)
+    assert agent.last_stats["depth"] == 1

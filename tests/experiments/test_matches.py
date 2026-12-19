@@ -101,10 +101,14 @@ def test_run_block_is_opening_major_and_writes_every_game(tmp_path):
 def test_run_block_sets_the_torch_threads(tmp_path):
     import torch
     from config import TORCH_THREADS
-    torch.set_num_threads(max(2, TORCH_THREADS + 1))
-    run_block({"random": RandomAgent(), "greedy": GreedyAgent()}, [("random", "greedy")], make_openings(1), 0.01,
-              path=tmp_path / "g.csv")
-    assert torch.get_num_threads() == TORCH_THREADS
+    original = torch.get_num_threads()
+    try:
+        torch.set_num_threads(max(2, TORCH_THREADS + 1))
+        run_block({"random": RandomAgent(), "greedy": GreedyAgent()}, [("random", "greedy")], make_openings(1), 0.01,
+                  path=tmp_path / "g.csv")
+        assert torch.get_num_threads() == TORCH_THREADS
+    finally:
+        torch.set_num_threads(original)
 
 
 def test_garbage_collection_is_paused_during_a_choice_and_restored_after():

@@ -4,13 +4,13 @@ Final project for CSCI 4511W at the University of Minnesota. Single author: Anan
 
 ## What this is
 
-A small convolutional network with a value head and a policy head guides Monte Carlo tree search on 6x6 Othello. The network is trained by self-play in PyTorch with mini-batch stochastic gradient descent with momentum. The learned player is compared in a round robin against hand-crafted players: a random player, a greedy one-ply player, plain Monte Carlo tree search with random playouts, and depth-limited alpha-beta search with three evaluation functions (disc difference, square weights, and mobility with corners). Two further experiments use the same search with parts of the learned player removed or swapped (value head only, policy head only, and a leaf value taken from another source).
+A small convolutional network with a value head and a policy head guides a Monte Carlo tree search (PUCT) on 6x6 Othello, and the network is trained from scratch by self-play in PyTorch with mini-batch stochastic gradient descent with momentum. The learned player is compared, at an equal time per move, with hand-crafted players: a random player, a greedy one-ply player, plain Monte Carlo tree search with random playouts, and depth-limited alpha-beta search with three evaluation functions (disc difference, square weights, and mobility with corners).
 
-Every player gets the same time per move. Every number in the report is produced from the CSV files in `results/` by `experiments/make_tables.py` and `experiments/plots.py`.
+Two further experiments use the same search with parts of the learned player removed or swapped: value head only, policy head only, and a leaf value taken from another source. The LaTeX tables and figures of the report are generated from the CSV files in `results/` by `experiments/make_tables.py` and `experiments/plots.py`, and they are in `report/tables/` and `report/figures/`.
 
 ## Setup
 
-The project targets Python 3.12.
+The project targets Python 3.12 (the results were produced with Python 3.12.14 and torch 2.14.1). Git must be on the path, because `aima` is installed from GitHub at a fixed commit.
 
 ```
 python -m venv .venv
@@ -18,7 +18,7 @@ python -m venv .venv
 pip install -r requirements.txt
 ```
 
-The code uses a CUDA device when one is available and the CPU otherwise, and it logs which one it used. Self-play always runs on the CPU, in worker processes when `--workers` is above 1.
+On Linux or macOS, activate with `source .venv/bin/activate`. The code uses a CUDA device when one is available and the CPU otherwise, and it logs which one it used. For a CUDA build of torch, add `--extra-index-url https://download.pytorch.org/whl/cu130` to the `pip install` command (the comment in `requirements.txt` says the same). Without it, pip installs the build from PyPI. Self-play always runs on the CPU, in worker processes when `--workers` is above 1.
 
 ## Running the tests
 
@@ -28,13 +28,13 @@ Run everything from this folder.
 python -m pytest -q
 ```
 
-The tests cover the board, the evaluations, the baselines, the search, the network, the self-play, the training code and its liveness check, the statistics, the match harness, the table and figure scripts, and the chain driver.
+The suite has 166 tests and takes about 5 minutes. It covers the board, the evaluations, the baselines, the search, the network, the self-play, the training code and its liveness check, the statistics, the match harness, the table and figure scripts, the report source files, and the chain driver. Three tests in `tests/experiments/test_report_tools.py` read `report/main.tex` and `report/citations.bib`.
 
 ## Reproducing the results
 
-All commands run from this folder. The constants live in `config.py`, and each run writes `run_info.json` with the commit, the library versions, the device and the constants.
+All commands run from this folder, with forward slashes in paths so they work on every system. The constants live in `config.py`. Each training run writes a `run_info.json` with the commit, the library versions, the device and the constants. Times below were measured on one machine with a 24-thread CPU and one CUDA GPU.
 
-1. Optimizer, regularization, search constants. These steps write `results/tuning.csv`. They start from the network saved at iteration 4 of a short pilot run named `pilot` (`runs/pilot/it_4.pt`), which is not tracked. The four log rows of that pilot, 10 self-play games each, are in `results/training_log.csv`.
+1. Optimizer, regularization and search constants (under 1 hour). These steps append rows to `results/tuning.csv`. They start from `runs/pilot/it_4.pt`, which is not tracked and is not created by a command in this repository (see "A known gap" below).
 
 ```
 python -m learning.tune grid2 --retune
@@ -44,26 +44,59 @@ python -m learning.tune lambda --retune
 python -m learning.tune pilots --retune
 ```
 
-2. Training. Two runs with different seeds, named `v2` and `v2_seed2`. Training stops early with an error if the network gives nearly the same output for every position in two iterations in a row. A run also stops before an iteration that would pass the time budget.
+2. Training (about 3.2 hours per run). Two runs with different seeds, named `v2` and `v2_seed2`, were run at the same time with 8 self-play workers each. A run stops with an error if the network gives nearly the same output for every position in two iterations in a row, and it stops before an iteration that would pass the time budget. The budget ended both runs after iteration 20 of 25. The checkpoints go to `runs/<run>/it_<k>.pt`, and the weights of iteration 20 of `v2` were copied to `models/final.pt` by hand.
 
 ```
-python -m learning.train v2 --seed 4511 --log results\training_log.csv --info results\run_info.json --budget-hours 3.25 --workers 8
-python -m learning.train v2_seed2 --seed 104511 --log runs\v2_seed2\training_log.csv --info runs\v2_seed2\run_info.json --budget-hours 3.25 --workers 8
+python -m learning.train v2 --seed 4511 --log results/training_log.csv --info results/run_info.json --budget-hours 3.25 --workers 8
+python -m learning.train v2_seed2 --seed 104511 --log runs/v2_seed2/training_log.csv --info runs/v2_seed2/run_info.json --budget-hours 3.25 --workers 8
 ```
 
-3. Timing. The simulations per second of the search on each device, measured with an untrained network. This writes `results/timing.csv`, which the timing table reads.
+3. Timing (under 1 minute). The simulations per second of the search on each device, measured with an untrained network. This writes `results/timing.csv`, which the timing table reads.
 
 ```
 python -c "from learning.puct import measure_timing; measure_timing()"
 ```
 
-4. Matches, statistics, tables and figures. The driver waits for both runs, checks the final checkpoint (a score against the random player and the liveness check), plays the games that are missing from `results/games.csv`, fits the ratings, and writes the tables to `report/tables/` and the figures to `report/figures/`. It saves its state in `runs/status.json` and can be started again after an interruption.
+4. Matches, statistics, tables and figures. The driver waits for both runs, checks the final checkpoint (a score against the random player and the liveness check), plays the games that are missing from `results/games.csv`, fits the ratings into `results/elo.csv`, and writes the tables and figures. It saves its state in `runs/status.json` and can be started again after an interruption. The 3,000 games among the hand-crafted players take up to about 3 hours if `results/games.csv` is empty. The 1,200 round-robin games of the learned player take about 1 hour, the 800 ablation games about 50 minutes and the 400 cross-inference games about 25 minutes.
 
 ```
-python -m experiments.run_all --train-run v2 --seed2-run v2_seed2
+python -m experiments.run_all --train-run v2 --seed2-run v2_seed2 --hard-stop 2099-01-01T00:00:00 --train-hard-stop 2099-01-01T00:00:00
 ```
 
-`results/games.csv` starts with the games among the hand-crafted players, which do not depend on training. `results/run1/` holds the files of an earlier training run, kept for the record.
+The two stop times default to the evening of 2026-12-18, so a later run has to pass them as above, or it plays no games. A single block can also be played alone with `python -m experiments.runners {round_robin,ablations,cross_inference}`, which takes `--out`, `--checkpoint`, `--seed2-checkpoint`, `--strongest`, `--budget` and `--smoke`.
+
+5. Tables and figures only (a few seconds). This reads the committed CSV files and rewrites `report/tables/*.tex` and `report/figures/*.pdf`. Nothing is played or trained.
+
+```
+python -m experiments.make_tables
+python -m experiments.plots
+```
+
+## Where the outputs go
+
+| Output | Written by | Location |
+| --- | --- | --- |
+| Games, one row per game | `experiments.run_all`, `experiments.runners` | `results/games.csv` |
+| The 100 openings | the round robin | `results/openings.csv` |
+| Elo ratings with bootstrap intervals | `experiments.run_all` | `results/elo.csv` |
+| Training log of every run | `learning.train` | `results/training_log.csv` (runs `pilot`, `final` and `v2`) |
+| Tuning and pilot trials | `learning.tune` | `results/tuning.csv` |
+| Simulations per second | `learning.puct.measure_timing` | `results/timing.csv` |
+| Commit, versions, device, constants | `learning.train` | `results/run_info.json` |
+| Final weights (a copy of `runs/v2/it_20.pt`) | copied by hand | `models/final.pt` |
+| LaTeX tables | `experiments.make_tables` | `report/tables/` |
+| Figures | `experiments.plots` | `report/figures/` |
+| Checkpoints, driver state, datasets | all of the above | `runs/` (not tracked) |
+
+Each row of `results/games.csv` holds the pairing (such as `ab_disc_vs_learned`), the opening id, the two agents, the winner (an agent name or `draw`), the disc counts, the placements, the forfeits, the mean and maximum move time, the mean simulations per move, the mean search depth, the number of overruns, the mean move time of each color, the device and the seed. The variants are named `value_only`, `policy_only`, `cross_e3` and `cross_seed2`.
+
+## The first run
+
+`results/run1/` holds the files of an earlier complete run of the whole chain, kept for the record. The network of that run gave the same output for every position, because the learning rate had been chosen on data from an untrained network. The games that involve the learned agent were therefore played again with the repaired settings (the liveness check in training, tuning and the pilots), and that second run is the one in `results/`. The 3,000 games among the hand-crafted players do not depend on training and are the same in both runs. The first rows of `results/tuning.csv` (142 rows) and the `final` rows of `results/training_log.csv` come from the first run, and the files in `results/run1/` contain them as well. `results/run1/games_learned_run1.csv` holds the 2,400 games of the first run that involve the learned agent or one of its variants, and `results/run1/games.csv` holds all 5,400 of its games.
+
+## A known gap
+
+`runs/pilot/it_4.pt` is the network after the fourth iteration of a short pilot run (4 iterations of 10 self-play games, whose four rows are the `pilot` rows of `results/training_log.csv`). It was made by an earlier pilot run, and no command in this repository recreates it. It is used in two places: its self-play games build the dataset on which the optimizer settings are compared (`runs/tune_dataset2.pt`), and the veto runs continue training from it. The rows of `results/tuning.csv` record the outcome of those steps, so the reported settings can be checked without running them again.
 
 ## Layout
 
@@ -77,7 +110,7 @@ agents/
   mcts.py            plain Monte Carlo tree search
 learning/
   network.py         input planes and the network
-  puct.py            search guided by the network
+  puct.py            search guided by the network, and the timing measurement
   selfplay.py        self-play games, single process and worker pool
   train.py           training loop, liveness check, checkpoints
   tune.py            grid search and pilot runs
@@ -88,13 +121,18 @@ experiments/
   run_all.py         the chain driver
   make_tables.py     LaTeX tables from the CSV files
   plots.py           figures from the CSV files
-tests/               pytest files, grouped by package
-  othello/ agents/ learning/ experiments/
+tests/
+  othello/           test_board.py
+  agents/            test_evaluations.py, test_baselines.py, test_mcts.py
+  learning/          test_network.py, test_puct.py, test_selfplay.py, test_train.py, test_tune.py
+  experiments/       test_stats.py, test_matches.py, test_runners.py, test_run_all.py, test_report_tools.py
   support/           shared test helpers and a second Othello implementation for checks
-results/             CSV files and run_info.json (run1/ holds an earlier run)
-models/              saved weights
-runs/                checkpoints and driver state during training (not tracked)
+results/             CSV files and run_info.json (run1/ holds the first run)
+models/              final.pt, the weights used in the matches
+runs/                checkpoints and driver state (not tracked)
 report/              LaTeX source, bibliography, generated tables and figures
+requirements.txt     pinned packages
+pytest.ini           test settings
 ```
 
 ## Sources Used

@@ -18,6 +18,16 @@ __pycache__/
 .venv/
 *.log
 
+# LaTeX build files
+report/*.aux
+report/*.bbl
+report/*.blg
+report/*.fdb_latexmk
+report/*.fls
+report/*.out
+report/*.synctex.gz
+report/*.toc
+
 # OS litter
 .DS_Store
 Thumbs.db

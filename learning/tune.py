@@ -66,6 +66,7 @@ def run_trial(train, validation, momentum, lr, schedule, batch_size, steps=TUNE_
     generator = torch.Generator().manual_seed(seed)
     train_steps(net, optimizer, replay, steps, batch_size, generator, lr, schedule)
     loss = validation_loss(net, *validation)
+    # A trial that diverged or ended above its starting loss did not learn, so it is marked NaN and never ranked.
     if not loss == loss or loss > start_loss:
         loss = float("nan")
     stats = liveness(net)
